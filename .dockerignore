@@ -1,0 +1,12 @@
+.git
+.venv
+**/node_modules
+frontend/dist
+**/__pycache__
+.env
+.env.*
+!.env.example
+docs
+.ui-review
+.impeccable
+.claude
