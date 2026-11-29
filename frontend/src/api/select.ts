@@ -2,10 +2,9 @@ import { httpClient } from "./httpClient";
 import { createMockClient } from "./mockClient";
 import type { ApiClient } from "./types";
 
-// While the backend is not wired in, the app defaults to the in-browser mock.
-// Flip this constant to `false` when the real API becomes the default; the
-// query flag and the Vite mode below keep working either way.
-export const DEFAULT_TO_MOCK = true;
+// The app talks to the real backend by default. `?mock=1` and Vite's
+// `--mode mock` still select the in-browser mock for demos and frontend-only work.
+export const DEFAULT_TO_MOCK = false;
 
 /**
  * Picks the API client.

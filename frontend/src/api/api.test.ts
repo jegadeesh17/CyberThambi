@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import samples from "../samples.json";
 import { httpClient } from "./httpClient";
 import { createMockClient } from "./mockClient";
-import { chooseClient } from "./select";
+import { chooseClient, DEFAULT_TO_MOCK } from "./select";
 import type { CheckResult } from "./types";
 
 const fast = { latencyMs: 0 };
@@ -74,6 +74,14 @@ describe("client selection", () => {
 
   it("uses the real client for ?mock=0", () => {
     expect(chooseClient("?mock=0", "development")).toBe(httpClient);
+  });
+
+  it("uses the real client by default and the mock only when asked", () => {
+    expect(DEFAULT_TO_MOCK).toBe(false);
+    expect(chooseClient("", "production")).toBe(httpClient);
+    expect(chooseClient("", "development")).toBe(httpClient);
+    expect(chooseClient("", "mock")).not.toBe(httpClient);
+    expect(chooseClient("?mock=1", "production")).not.toBe(httpClient);
   });
 });
 
