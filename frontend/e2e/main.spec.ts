@@ -1,8 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import {
+  FAMILY_NUMBER_ERROR,
+  FAMILY_SAVE,
   LEVEL_WORD,
   MIC_LABEL_IDLE,
+  S_CHECK,
   S_EXAMPLES,
   S_NO_KEY,
   openMain,
@@ -77,6 +80,22 @@ test.describe("keyless main screen", () => {
     await expectNoHorizontalScroll(page);
   });
 
+  test("AC-74 keyless at 360x800 shows the examples toggle above the dock without scrolling", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await openMain(page);
+    await waitForConfig(page);
+    const toggle = await page.getByRole("button", { name: S_EXAMPLES }).boundingBox();
+    const dock = await page.locator(".dock").boundingBox();
+    expect(toggle).not.toBeNull();
+    expect(dock).not.toBeNull();
+    expect(toggle!.y).toBeGreaterThanOrEqual(0);
+    expect(toggle!.y + toggle!.height).toBeLessThanOrEqual(dock!.y);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await screenshot(page, testInfo, "keyless-idle-360");
+  });
+
   test("?demo=off hides the examples", async ({ page }) => {
     await openMain(page, "?demo=off");
     await expect(page.getByRole("button", { name: S_EXAMPLES })).toHaveCount(0);
@@ -106,6 +125,59 @@ test.describe("verdict", () => {
     await expectNoHorizontalScroll(page);
     await expectNothingClipped(page);
     await screenshot(page, testInfo, "verdict-danger");
+  });
+
+  test("AC-74 the not-sure level word fits its banner at 360 px, also at 130% text size", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await openMain(page);
+    await waitForConfig(page);
+    await page.locator("#check-text").fill("hello how are you doing today my friend");
+    await page.getByRole("button", { name: S_CHECK, exact: true }).click();
+    const card = page.locator("article.verdict");
+    await expect(card).toHaveClass(/verdict--not_sure/);
+    await expect(card.locator("h2")).toHaveText(LEVEL_WORD.not_sure);
+
+    for (const scale of ["100%", "130%"]) {
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = size;
+      }, scale);
+      const fit = await page.evaluate(() => {
+        const level = document.querySelector<HTMLElement>(".verdict__level")!;
+        const banner = document.querySelector<HTMLElement>(".verdict__banner")!;
+        return {
+          levelOverflow: level.scrollWidth - level.clientWidth,
+          bannerOverflow: banner.scrollWidth - banner.clientWidth,
+          levelRight: level.getBoundingClientRect().right,
+          bannerRight: banner.getBoundingClientRect().right,
+        };
+      });
+      expect(fit.levelOverflow, `level overflow at ${scale}`).toBeLessThanOrEqual(0);
+      expect(fit.bannerOverflow, `banner overflow at ${scale}`).toBeLessThanOrEqual(0);
+      expect(fit.levelRight, `level past banner at ${scale}`).toBeLessThanOrEqual(fit.bannerRight + 0.5);
+      await expectNoHorizontalScroll(page);
+
+      // Long Tamil words must wrap, not push the card body or the dock note past their boxes.
+      const spill = await page.evaluate(() => {
+        const within = (inner: string, outer: string) => {
+          const a = document.querySelector<HTMLElement>(inner)!.getBoundingClientRect();
+          const b = document.querySelector<HTMLElement>(outer)!.getBoundingClientRect();
+          return a.right <= b.right + 0.5;
+        };
+        return {
+          body: within(".verdict__headline", ".verdict"),
+          actions: within(".actions", ".verdict"),
+          dockNote: within(".dock__note", ".dock__status"),
+        };
+      });
+      expect(spill, `content spills its box at ${scale}`).toEqual({
+        body: true,
+        actions: true,
+        dockNote: true,
+      });
+    }
+    await screenshot(page, testInfo, "verdict-not-sure-360");
   });
 
   test("AC-69 AC-70 text is at least 20 px and touch targets at least 56 px", async ({ page }) => {
@@ -165,6 +237,47 @@ test.describe("verdict", () => {
       const greens = await findGreenColors(page);
       expect(greens, `green colours found after ${sample.id}`).toEqual([]);
     }
+  });
+});
+
+test.describe("family number sheet", () => {
+  test("AC-20 Save works on the first click after an invalid number is corrected", async ({
+    page,
+  }) => {
+    await openMain(page);
+    await waitForConfig(page);
+    await page.locator(".header__family").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+
+    await dialog.locator("#family-name").fill("Murugan");
+    await dialog.locator("#family-number").fill("12345");
+    await dialog.locator("#family-name").focus(); // blur the number field
+    await expect(dialog.locator("#family-number-error")).toHaveText(FAMILY_NUMBER_ERROR);
+
+    // The error line goes away once the number is valid, which used to move the sheet
+    // between pressing the button and releasing it.
+    await dialog.locator("#family-number").fill("9876543210");
+    await dialog.getByRole("button", { name: FAMILY_SAVE }).click();
+
+    await expect(dialog).toHaveCount(0);
+    const stored = await page.evaluate(() => window.localStorage.getItem("cyberThambi.family"));
+    expect(JSON.parse(stored ?? "null")).toMatchObject({ name: "Murugan" });
+  });
+
+  test("AC-20 Enter submits the form and a blank name is rejected", async ({ page }) => {
+    await openMain(page);
+    await waitForConfig(page);
+    await page.locator(".header__family").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("#family-number").fill("9876543210");
+    await dialog.locator("#family-number").press("Enter");
+    await expect(dialog.locator("#family-name-error")).toBeVisible();
+    expect(await page.evaluate(() => window.localStorage.getItem("cyberThambi.family"))).toBeNull();
+
+    await dialog.locator("#family-name").fill("Murugan");
+    await dialog.locator("#family-number").press("Enter");
+    await expect(dialog).toHaveCount(0);
   });
 });
 

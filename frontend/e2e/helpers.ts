@@ -2,9 +2,26 @@ import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import samples from "../src/samples.json" with { type: "json" };
-import { LEVEL_WORD, MIC_LABEL_IDLE, S_EXAMPLES, S_NO_KEY } from "../src/texts";
+import {
+  FAMILY_NUMBER_ERROR,
+  FAMILY_SAVE,
+  LEVEL_WORD,
+  MIC_LABEL_IDLE,
+  S_CHECK,
+  S_EXAMPLES,
+  S_NO_KEY,
+} from "../src/texts";
 
-export { LEVEL_WORD, MIC_LABEL_IDLE, S_EXAMPLES, S_NO_KEY, samples };
+export {
+  FAMILY_NUMBER_ERROR,
+  FAMILY_SAVE,
+  LEVEL_WORD,
+  MIC_LABEL_IDLE,
+  S_CHECK,
+  S_EXAMPLES,
+  S_NO_KEY,
+  samples,
+};
 
 export const SCREENSHOT_DIR = fileURLToPath(new URL("../../.ui-review/m1/", import.meta.url));
 

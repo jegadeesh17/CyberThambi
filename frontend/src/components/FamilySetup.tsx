@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type MouseEvent } from "react";
 import { normalizeIndianMobile } from "../lib/phone";
 import { saveFamily, type Family } from "../lib/storage";
 import {
@@ -38,6 +38,10 @@ export function FamilySetup({ initial, onSaved, onClose }: Props) {
     setNumberError(error);
     return error === null;
   };
+
+  // Pressing a button must not blur the focused field first: blur validation
+  // can add or remove an error line, which moves the button before the click lands.
+  const keepFieldFocus = (event: MouseEvent) => event.preventDefault();
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -105,10 +109,15 @@ export function FamilySetup({ initial, onSaved, onClose }: Props) {
         </div>
         {storeError && <p className="field__error">{storeError}</p>}
         <div className="form__actions">
-          <button type="submit" className="btn btn--primary">
+          <button type="submit" className="btn btn--primary" onMouseDown={keepFieldFocus}>
             {FAMILY_SAVE}
           </button>
-          <button type="button" className="btn btn--secondary" onClick={onClose}>
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onMouseDown={keepFieldFocus}
+            onClick={onClose}
+          >
             {FAMILY_CLOSE}
           </button>
         </div>

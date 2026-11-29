@@ -159,7 +159,8 @@ export function App() {
         </header>
 
         <main className="main">
-          {result === null && <p className="intro">{INTRO}</p>}
+          {/* The intro invites speaking, which a keyless server cannot do. */}
+          {result === null && voiceEnabled !== false && <p className="intro">{INTRO}</p>}
 
           <CheckBox
             text={text}

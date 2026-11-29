@@ -91,7 +91,8 @@ body {
   font-size: var(--text-base);
   font-weight: 400;
   line-height: var(--leading-body);
-  overflow-wrap: break-word;
+  /* "anywhere" also lowers min-content, so long Tamil words wrap instead of widening grid and flex boxes at large text sizes. */
+  overflow-wrap: anywhere;
   scrollbar-color: var(--line-strong) var(--paper);
 }
 
@@ -174,8 +175,18 @@ ol {
   background: var(--accent-tint);
 }
 
+/* Keyless: the mic is inert and the note is long, so give the note the room. */
 .shell--keyless {
   --dock-h: 184px;
+  --mic: 72px;
+}
+
+.shell--keyless .dock {
+  padding-inline: var(--s-3);
+}
+
+.shell--keyless .dock__inner {
+  gap: var(--s-3);
 }
 
 .main {
@@ -396,8 +407,9 @@ ol {
 
 .verdict__banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-3);
+  gap: var(--s-2) var(--s-3);
   padding: var(--s-4) var(--s-5);
 }
 
@@ -417,9 +429,22 @@ ol {
 }
 
 .verdict__level {
+  min-width: 0;
   font-size: var(--text-xl);
   font-weight: 700;
   line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* The longest level word ("not sure") must fit a 360 px phone at large text sizes. */
+@media (max-width: 24.99rem) {
+  .verdict__banner {
+    padding: var(--s-3) var(--s-4);
+  }
+
+  .verdict--not_sure .verdict__level {
+    font-size: var(--text-lg);
+  }
 }
 
 .verdict__body {
@@ -665,7 +690,8 @@ ol {
     padding: var(--s-5);
   }
 
-  .dock {
+  .dock,
+  .shell--keyless .dock {
     padding-inline: var(--s-5);
   }
 }
