@@ -194,7 +194,13 @@ async def handle_incoming(
             return
 
         if msg.kind == "audio":
-            audio_bytes, mime = await wa.download_media(msg.media_id)
+            try:
+                audio_bytes, mime = await wa.download_media(msg.media_id)
+            except WhatsAppError as exc:
+                logger.error("whatsapp_media_download_error class=%s", type(exc).__name__)
+                notice = "voice_down"
+                await wa.send_text(msg.from_number, texts_ta.WA_VOICE_DOWN)
+                return
             stt_start = time.monotonic()
             try:
                 transcript = await asyncio.wait_for(

@@ -247,6 +247,49 @@ def test_handle_incoming_other_kind_and_swallows_whatsapp_errors() -> None:
     asyncio.run(whatsapp_bot.handle_incoming(other_msg, settings, disabled, disabled, wa_broken))
 
 
+def test_handle_incoming_download_media_failure_sends_voice_down() -> None:
+    settings = Settings(sarvam_api_key="live-key")
+    wa = FakeWhatsAppClient(download_result=WhatsAppError("wa_media_too_large"))
+    msg = whatsapp_bot.Incoming("w4", "919876543210", "audio", media_id="m-big", mime="audio/ogg")
+
+    asyncio.run(
+        whatsapp_bot.handle_incoming(
+            msg,
+            settings,
+            FakeTranscriber("unused"),
+            FakeSynthesizer(b"mp3"),
+            wa,
+        )
+    )
+    assert wa.calls == [
+        ("download_media", ("m-big",)),
+        ("send_text", ("919876543210", texts_ta.WA_VOICE_DOWN)),
+    ]
+
+
+def test_handle_incoming_download_and_send_text_failure_ends_silently() -> None:
+    settings = Settings(sarvam_api_key="live-key")
+    wa = FakeWhatsAppClient(
+        download_result=WhatsAppError("wa_media_meta_http_500"),
+        send_text_error=WhatsAppError("wa_send_text_http_500"),
+    )
+    msg = whatsapp_bot.Incoming("w5", "919876543210", "audio", media_id="m-err", mime="audio/ogg")
+
+    asyncio.run(
+        whatsapp_bot.handle_incoming(
+            msg,
+            settings,
+            FakeTranscriber("unused"),
+            FakeSynthesizer(b"mp3"),
+            wa,
+        )
+    )
+    assert wa.calls == [
+        ("download_media", ("m-err",)),
+        ("send_text", ("919876543210", texts_ta.WA_VOICE_DOWN)),
+    ]
+
+
 def test_whatsapp_privacy_logs_never_contain_number_ids_text_or_audio(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
