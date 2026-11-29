@@ -9,6 +9,7 @@ DEFAULT_STT_MODEL = "saarika:v2.5"  # unverified — confirmed in the Sarvam spi
 DEFAULT_TTS_MODEL = "bulbul:v2"  # unverified — confirmed in the Sarvam spike
 DEFAULT_TTS_SPEAKER = "anushka"  # unverified — confirmed in the Sarvam spike
 DEFAULT_LOG_LEVEL = "INFO"
+DEFAULT_WHATSAPP_GRAPH_VERSION = "v23.0"
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,11 @@ class Settings:
     sarvam_tts_model: str = DEFAULT_TTS_MODEL  # confirmed in the Sarvam spike
     sarvam_tts_speaker: str = DEFAULT_TTS_SPEAKER  # confirmed in the Sarvam spike
     log_level: str = DEFAULT_LOG_LEVEL
+    whatsapp_access_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_verify_token: str = ""
+    whatsapp_app_secret: str = ""
+    whatsapp_graph_version: str = DEFAULT_WHATSAPP_GRAPH_VERSION
 
     stt_timeout_s: float = 8.0
     tts_timeout_s: float = 6.0
@@ -28,11 +34,27 @@ class Settings:
     max_audio_bytes: int = 1_000_000
     max_body_bytes: int = 1_048_576
     max_speak_chars: int = 400
+    whatsapp_timeout_s: float = 10.0
+    whatsapp_max_audio_bytes: int = 5_000_000
+    whatsapp_reply_max_chars: int = 4000
 
     @property
     def voice_enabled(self) -> bool:
         """Return True only when a non-blank Sarvam API key is configured."""
         return bool(self.sarvam_api_key.strip())
+
+    @property
+    def whatsapp_enabled(self) -> bool:
+        """Return True only when all four required WhatsApp secrets/IDs are non-blank."""
+        return all(
+            value.strip()
+            for value in (
+                self.whatsapp_access_token,
+                self.whatsapp_phone_number_id,
+                self.whatsapp_verify_token,
+                self.whatsapp_app_secret,
+            )
+        )
 
 
 def _env_or_default(name: str, default: str) -> str:
@@ -49,6 +71,13 @@ def load_settings() -> Settings:
         sarvam_tts_model=_env_or_default("SARVAM_TTS_MODEL", DEFAULT_TTS_MODEL),
         sarvam_tts_speaker=_env_or_default("SARVAM_TTS_SPEAKER", DEFAULT_TTS_SPEAKER),
         log_level=_env_or_default("LOG_LEVEL", DEFAULT_LOG_LEVEL).upper(),
+        whatsapp_access_token=os.environ.get("WHATSAPP_ACCESS_TOKEN", "").strip(),
+        whatsapp_phone_number_id=os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "").strip(),
+        whatsapp_verify_token=os.environ.get("WHATSAPP_VERIFY_TOKEN", "").strip(),
+        whatsapp_app_secret=os.environ.get("WHATSAPP_APP_SECRET", "").strip(),
+        whatsapp_graph_version=_env_or_default(
+            "WHATSAPP_GRAPH_VERSION", DEFAULT_WHATSAPP_GRAPH_VERSION
+        ),
     )
 
 

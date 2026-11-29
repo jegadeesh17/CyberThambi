@@ -153,3 +153,65 @@ def test_providers_return_disabled_when_key_blank_and_sarvam_when_set() -> None:
         speech.get_synthesizer(active_settings, dummy_client),  # type: ignore[arg-type]
         speech.SarvamSynthesizer,
     )
+    assert isinstance(
+        speech.get_whatsapp_synthesizer(blank_settings, dummy_client),  # type: ignore[arg-type]
+        speech.DisabledSpeech,
+    )
+    wa_synth = speech.get_whatsapp_synthesizer(active_settings, dummy_client)  # type: ignore[arg-type]
+    assert isinstance(wa_synth, speech.SarvamSynthesizer)
+    assert wa_synth._output_codec == "mp3"
+
+
+@pytest.mark.parametrize(
+    ("mime", "expected_filename"),
+    [
+        ("audio/ogg", "audio.ogg"),
+        ("audio/ogg; codecs=opus", "audio.ogg"),
+        ("audio/webm", "audio.webm"),
+        ("audio/webm;codecs=opus", "audio.webm"),
+        ("audio/mpeg", "audio.mp3"),
+        ("audio/mp4", "audio.m4a"),
+        ("audio/aac", "audio.m4a"),
+        ("audio/wav", "audio.bin"),
+    ],
+)
+def test_sarvam_transcriber_picks_filename_from_mime_and_keeps_full_content_type(
+    mime: str, expected_filename: str
+) -> None:
+    captured: dict[str, bytes] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = request.read()
+        return httpx.Response(200, json={"transcript": "ok"})
+
+    async def run() -> str:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            transcriber = speech.SarvamTranscriber("test-key", "saarika:v2.5", client)
+            return await transcriber.transcribe(b"bytes", mime)
+
+    assert asyncio.run(run()) == "ok"
+    body = captured["body"]
+    assert f'filename="{expected_filename}"'.encode("ascii") in body
+    assert f"Content-Type: {mime}".encode("ascii") in body
+
+
+def test_sarvam_synthesizer_includes_output_audio_codec_only_when_set() -> None:
+    captured_payloads: list[dict[str, object]] = []
+    mp3_bytes = b"ID3demoMP3"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_payloads.append(json.loads(request.read().decode("utf-8")))
+        return httpx.Response(200, json={"audios": [base64.b64encode(mp3_bytes).decode("ascii")]})
+
+    async def run() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            default_synth = speech.SarvamSynthesizer("test-key", "bulbul:v2", "anushka", client)
+            mp3_synth = speech.SarvamSynthesizer(
+                "test-key", "bulbul:v2", "anushka", client, output_codec="mp3"
+            )
+            assert await default_synth.synthesize("கவனம்") == mp3_bytes
+            assert await mp3_synth.synthesize("கவனம்") == mp3_bytes
+
+    asyncio.run(run())
+    assert "output_audio_codec" not in captured_payloads[0]
+    assert captured_payloads[1]["output_audio_codec"] == "mp3"

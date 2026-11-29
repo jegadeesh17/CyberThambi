@@ -1,0 +1,304 @@
+import asyncio
+import logging
+
+import pytest
+from app import scam_rules, texts_ta, whatsapp_bot
+from app.config import Settings
+from app.speech import DisabledSpeech, SpeechError
+from app.whatsapp_client import WhatsAppError
+from fakes import FakeSynthesizer, FakeTranscriber, FakeWhatsAppClient
+
+FORBIDDEN_SAFE_WORDS = ("safe", "பாதுகாப்பானது", "paadhugaappu")
+
+
+def test_parse_messages_handles_real_payload_statuses_and_garbage() -> None:
+    payload = {
+        "object": "whatsapp_business_account",
+        "entry": [
+            "not-a-dict",
+            {
+                "changes": [
+                    {
+                        "value": {
+                            "statuses": [{"id": "wamid.status", "status": "delivered"}],
+                            "messages": [
+                                {
+                                    "id": "wamid.aud1",
+                                    "from": "919876543210",
+                                    "type": "audio",
+                                    "audio": {
+                                        "id": "media-aud-1",
+                                        "mime_type": "audio/ogg; codecs=opus",
+                                        "voice": True,
+                                    },
+                                },
+                                {
+                                    "id": "wamid.txt1",
+                                    "from": "919876543211",
+                                    "type": "text",
+                                    "text": {"body": "OTP sollunga"},
+                                },
+                                {
+                                    "id": "wamid.img1",
+                                    "from": "919876543212",
+                                    "type": "image",
+                                    "image": {"id": "img-1"},
+                                },
+                                {"broken": "no id or from"},
+                            ],
+                        }
+                    }
+                ]
+            },
+        ],
+    }
+
+    parsed = whatsapp_bot.parse_messages(payload)
+    assert parsed == [
+        whatsapp_bot.Incoming(
+            message_id="wamid.aud1",
+            from_number="919876543210",
+            kind="audio",
+            text="",
+            media_id="media-aud-1",
+            mime="audio/ogg; codecs=opus",
+        ),
+        whatsapp_bot.Incoming(
+            message_id="wamid.txt1",
+            from_number="919876543211",
+            kind="text",
+            text="OTP sollunga",
+            media_id="",
+            mime="",
+        ),
+        whatsapp_bot.Incoming(
+            message_id="wamid.img1",
+            from_number="919876543212",
+            kind="other",
+            text="",
+            media_id="",
+            mime="",
+        ),
+    ]
+
+    status_only = {"entry": [{"changes": [{"value": {"statuses": [{"id": "s1"}]}}]}]}
+    assert whatsapp_bot.parse_messages(status_only) == []
+    assert whatsapp_bot.parse_messages({"unexpected": 123}) == []
+
+
+@pytest.mark.parametrize(
+    "sample_text",
+    [
+        "Digital arrest warrant CBI",
+        "EB bill due today",
+        "Amma nalla irukkeengala?",
+    ],
+)
+def test_format_reply_all_levels_contain_no_safe_words_and_fit_limit(sample_text: str) -> None:
+    verdict = scam_rules.check(sample_text)
+    reply = whatsapp_bot.format_reply(verdict, sample_text + " " + ("x" * 500), "more_detail")
+    assert len(reply) < 4000
+    assert f"*{texts_ta.WA_LEVEL_LABELS[verdict.level]}*" in reply
+    assert verdict.headline_ta in reply
+    assert texts_ta.WA_MORE_DETAIL in reply
+    assert "https://cybercrime.gov.in" in reply
+    assert texts_ta.WA_FORWARD_LINE in reply
+    assert texts_ta.WA_PRIVACY_LINE in reply
+    assert "🟢" not in reply
+    folded = reply.casefold()
+    for word in FORBIDDEN_SAFE_WORDS:
+        assert word not in folded
+
+
+def test_handle_incoming_voice_note_order_transcribe_then_text_then_audio() -> None:
+    settings = Settings(sarvam_api_key="live-key")
+    transcriber = FakeTranscriber("Bank KYC blocked share OTP now")
+    synthesizer = FakeSynthesizer(b"ID3mp3")
+    wa = FakeWhatsAppClient(
+        download_result=(b"ogg-bytes", "audio/ogg; codecs=opus"),
+        upload_result="wa-mp3-id",
+    )
+    msg = whatsapp_bot.Incoming(
+        message_id="wamid.1",
+        from_number="919876543210",
+        kind="audio",
+        media_id="in-media-1",
+        mime="audio/ogg; codecs=opus",
+    )
+
+    asyncio.run(whatsapp_bot.handle_incoming(msg, settings, transcriber, synthesizer, wa))
+
+    assert [name for name, _ in wa.calls] == [
+        "download_media",
+        "send_text",
+        "upload_media",
+        "send_audio",
+    ]
+    assert transcriber.calls == [(b"ogg-bytes", "audio/ogg; codecs=opus")]
+    sent_to, sent_body = wa.calls[1][1]
+    assert sent_to == "919876543210"
+    assert texts_ta.WA_LEVEL_LABELS["danger"] in str(sent_body)
+    assert wa.calls[2][1] == (b"ID3mp3", "audio/mpeg")
+    assert wa.calls[3][1] == ("919876543210", "wa-mp3-id")
+
+
+def test_handle_incoming_text_message_sends_verdict_and_audio() -> None:
+    settings = Settings(sarvam_api_key="live-key")
+    transcriber = FakeTranscriber("unused")
+    synthesizer = FakeSynthesizer(b"ID3mp3")
+    wa = FakeWhatsAppClient()
+    msg = whatsapp_bot.Incoming(
+        message_id="wamid.2",
+        from_number="919876543210",
+        kind="text",
+        text="Digital arrest CBI call",
+    )
+
+    asyncio.run(whatsapp_bot.handle_incoming(msg, settings, transcriber, synthesizer, wa))
+
+    assert [name for name, _ in wa.calls] == ["send_text", "upload_media", "send_audio"]
+    assert texts_ta.WA_LEVEL_LABELS["danger"] in str(wa.calls[0][1][1])
+
+
+def test_handle_incoming_empty_transcript_sends_cant_hear() -> None:
+    settings = Settings(sarvam_api_key="live-key")
+    wa = FakeWhatsAppClient()
+    msg = whatsapp_bot.Incoming("w1", "919876543210", "audio", media_id="m1", mime="audio/ogg")
+
+    asyncio.run(
+        whatsapp_bot.handle_incoming(
+            msg, settings, FakeTranscriber("   "), FakeSynthesizer(b"mp3"), wa
+        )
+    )
+    assert wa.calls == [
+        ("download_media", ("m1",)),
+        ("send_text", ("919876543210", texts_ta.WA_CANT_HEAR)),
+    ]
+
+
+def test_handle_incoming_stt_timeout_sends_voice_down() -> None:
+    settings = Settings(sarvam_api_key="live-key", stt_timeout_s=0.05)
+    wa = FakeWhatsAppClient()
+    msg = whatsapp_bot.Incoming("w1", "919876543210", "audio", media_id="m1", mime="audio/ogg")
+
+    asyncio.run(
+        whatsapp_bot.handle_incoming(
+            msg,
+            settings,
+            FakeTranscriber("ignored", delay_s=0.2),
+            FakeSynthesizer(b"mp3"),
+            wa,
+        )
+    )
+    assert wa.calls == [
+        ("download_media", ("m1",)),
+        ("send_text", ("919876543210", texts_ta.WA_VOICE_DOWN)),
+    ]
+
+
+def test_handle_incoming_tts_failure_sends_text_only() -> None:
+    settings = Settings(sarvam_api_key="live-key")
+    wa = FakeWhatsAppClient()
+    msg = whatsapp_bot.Incoming("w1", "919876543210", "text", text="OTP sollunga urgent")
+
+    asyncio.run(
+        whatsapp_bot.handle_incoming(
+            msg,
+            settings,
+            FakeTranscriber(""),
+            FakeSynthesizer(SpeechError("tts failed")),
+            wa,
+        )
+    )
+    assert [name for name, _ in wa.calls] == ["send_text"]
+
+
+def test_handle_incoming_disabled_speech_audio_and_text_paths() -> None:
+    settings = Settings()
+    disabled = DisabledSpeech()
+
+    wa_audio = FakeWhatsAppClient()
+    audio_msg = whatsapp_bot.Incoming(
+        "w1", "919876543210", "audio", media_id="m1", mime="audio/ogg"
+    )
+    asyncio.run(whatsapp_bot.handle_incoming(audio_msg, settings, disabled, disabled, wa_audio))
+    assert wa_audio.calls == [
+        ("download_media", ("m1",)),
+        ("send_text", ("919876543210", texts_ta.WA_VOICE_DOWN)),
+    ]
+
+    wa_text = FakeWhatsAppClient()
+    text_msg = whatsapp_bot.Incoming("w2", "919876543210", "text", text="Bank KYC OTP urgent")
+    asyncio.run(whatsapp_bot.handle_incoming(text_msg, settings, disabled, disabled, wa_text))
+    assert [name for name, _ in wa_text.calls] == ["send_text"]
+    assert texts_ta.WA_LEVEL_LABELS["danger"] in str(wa_text.calls[0][1][1])
+
+
+def test_handle_incoming_other_kind_and_swallows_whatsapp_errors() -> None:
+    settings = Settings()
+    disabled = DisabledSpeech()
+
+    wa_other = FakeWhatsAppClient()
+    other_msg = whatsapp_bot.Incoming("w3", "919876543210", "other")
+    asyncio.run(whatsapp_bot.handle_incoming(other_msg, settings, disabled, disabled, wa_other))
+    assert wa_other.calls == [("send_text", ("919876543210", texts_ta.WA_UNSUPPORTED))]
+
+    wa_broken = FakeWhatsAppClient(send_text_error=WhatsAppError("wa_send_text_http_500"))
+    asyncio.run(whatsapp_bot.handle_incoming(other_msg, settings, disabled, disabled, wa_broken))
+
+
+def test_whatsapp_privacy_logs_never_contain_number_ids_text_or_audio(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    phone_secret = "919876500112"
+    msg_id_secret = "wamid.SECRET_ID_999"
+    media_id_secret = "MEDIA_SECRET_ID_888"
+    text_secret = "SECRET_WA_TEXT_AADHAAR_OTP"
+    transcript_secret = "SECRET_WA_TRANSCRIPT_BANK_KYC_OTP"
+    audio_bytes = b"SECRET_AUDIO_OGG_BYTES"
+
+    caplog.set_level(logging.DEBUG)
+    settings = Settings(sarvam_api_key="live-key")
+    wa = FakeWhatsAppClient(download_result=(audio_bytes, "audio/ogg; codecs=opus"))
+
+    asyncio.run(
+        whatsapp_bot.handle_incoming(
+            whatsapp_bot.Incoming(
+                message_id=msg_id_secret,
+                from_number=phone_secret,
+                kind="audio",
+                media_id=media_id_secret,
+                mime="audio/ogg; codecs=opus",
+            ),
+            settings,
+            FakeTranscriber(transcript_secret),
+            FakeSynthesizer(b"ID3SECRET"),
+            wa,
+        )
+    )
+    asyncio.run(
+        whatsapp_bot.handle_incoming(
+            whatsapp_bot.Incoming(
+                message_id=msg_id_secret,
+                from_number=phone_secret,
+                kind="text",
+                text=text_secret,
+            ),
+            settings,
+            FakeTranscriber(""),
+            FakeSynthesizer(b"ID3SECRET"),
+            wa,
+        )
+    )
+
+    all_logs = "\n".join(record.getMessage() for record in caplog.records)
+    assert "channel=whatsapp" in all_logs
+    for forbidden in (
+        phone_secret,
+        msg_id_secret,
+        media_id_secret,
+        text_secret,
+        transcript_secret,
+        audio_bytes.decode("ascii"),
+    ):
+        assert forbidden not in all_logs

@@ -2,6 +2,9 @@
 
 import asyncio
 import base64
+import hashlib
+import hmac
+import json
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -10,13 +13,23 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app import scam_rules
+from app import scam_rules, whatsapp_bot
 from app.config import Settings, get_settings, load_settings
 from app.speech import (
     SpeechDisabled,
@@ -25,7 +38,9 @@ from app.speech import (
     Transcriber,
     get_synthesizer,
     get_transcriber,
+    get_whatsapp_synthesizer,
 )
+from app.whatsapp_client import WhatsAppClient, get_whatsapp_client
 
 logger = logging.getLogger("cyber_thambi")
 
@@ -91,6 +106,24 @@ class SpeakRequest(BaseModel):
 
 class _BodyTooLargeError(Exception):
     """Internal signal raised when streaming request body exceeds max_body_bytes."""
+
+
+class _SeenMessageIds:
+    """Bounded in-memory set of SHA-256 hashed WhatsApp message IDs."""
+
+    def __init__(self, max_size: int = 1000) -> None:
+        self._max_size = max_size
+        self._items: dict[str, None] = {}
+
+    def add_if_new(self, message_id: str) -> bool:
+        digest = hashlib.sha256(message_id.encode("utf-8")).hexdigest()
+        if digest in self._items:
+            return False
+        if len(self._items) >= self._max_size:
+            oldest = next(iter(self._items))
+            del self._items[oldest]
+        self._items[digest] = None
+        return True
 
 
 def _error_response(status_code: int, code: ErrorCode) -> JSONResponse:
@@ -215,6 +248,7 @@ async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
     """Manage shared HTTP client lifecycle without storing any user data."""
     settings = load_settings()
     logging.basicConfig(level=getattr(logging, settings.log_level, logging.INFO))
+    fastapi_app.state.seen_wa_ids = _SeenMessageIds()
     async with httpx.AsyncClient() as client:
         fastapi_app.state.http_client = client
         yield
@@ -467,6 +501,74 @@ async def speak_verdict(
         audio_base64=base64.b64encode(audio_bytes).decode("ascii"),
         notice=None,
     )
+
+
+def _verify_whatsapp_signature(raw_body: bytes, header_sig: str, app_secret: str) -> bool:
+    if not header_sig.startswith("sha256="):
+        return False
+    expected = "sha256=" + hmac.new(
+        app_secret.encode("utf-8"), raw_body, hashlib.sha256
+    ).hexdigest()
+    return hmac.compare_digest(header_sig, expected)
+
+
+@app.get("/api/whatsapp/webhook")
+async def verify_whatsapp_webhook(
+    settings: Annotated[Settings, Depends(get_settings)],
+    hub_mode: Annotated[str, Query(alias="hub.mode")] = "",
+    hub_verify_token: Annotated[str, Query(alias="hub.verify_token")] = "",
+    hub_challenge: Annotated[str, Query(alias="hub.challenge")] = "",
+) -> Response:
+    """Handle Meta webhook verification handshake when WhatsApp is configured."""
+    if not settings.whatsapp_enabled:
+        return Response(status_code=404)
+    if hub_mode == "subscribe" and hmac.compare_digest(
+        hub_verify_token, settings.whatsapp_verify_token
+    ):
+        return PlainTextResponse(content=hub_challenge, status_code=200)
+    return Response(status_code=403)
+
+
+@app.post("/api/whatsapp/webhook")
+async def receive_whatsapp_webhook(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    settings: Annotated[Settings, Depends(get_settings)],
+    transcriber: Annotated[Transcriber, Depends(get_transcriber)],
+    synthesizer: Annotated[Synthesizer, Depends(get_whatsapp_synthesizer)],
+    wa: Annotated[WhatsAppClient | None, Depends(get_whatsapp_client)],
+) -> Response:
+    """Verify Meta webhook signature, deduplicate message IDs, and handle in background."""
+    if not settings.whatsapp_enabled:
+        return Response(status_code=404)
+
+    raw_body = await request.body()
+    signature = request.headers.get("x-hub-signature-256", "")
+    if not _verify_whatsapp_signature(raw_body, signature, settings.whatsapp_app_secret):
+        return Response(status_code=403)
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return _error_response(400, "invalid_request")
+
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=200, content={"status": "ok"})
+
+    seen_ids: _SeenMessageIds = request.app.state.seen_wa_ids
+    if wa is not None:
+        for msg in whatsapp_bot.parse_messages(payload):
+            if seen_ids.add_if_new(msg.message_id):
+                background_tasks.add_task(
+                    whatsapp_bot.handle_incoming,
+                    msg,
+                    settings,
+                    transcriber,
+                    synthesizer,
+                    wa,
+                )
+
+    return JSONResponse(status_code=200, content={"status": "ok"})
 
 
 if FRONTEND_DIST_DIR.is_dir():

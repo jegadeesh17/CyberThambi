@@ -1,0 +1,43 @@
+import pytest
+from app import config
+
+
+def test_whatsapp_enabled_requires_all_four_fields_non_blank() -> None:
+    base = {
+        "whatsapp_access_token": "tok",
+        "whatsapp_phone_number_id": "123",
+        "whatsapp_verify_token": "ver",
+        "whatsapp_app_secret": "sec",
+    }
+    assert config.Settings(**base).whatsapp_enabled is True
+    assert config.Settings().whatsapp_enabled is False
+
+    for field in base:
+        missing = dict(base)
+        missing[field] = "   "
+        assert config.Settings(**missing).whatsapp_enabled is False
+
+
+def test_whatsapp_constants_and_default_graph_version() -> None:
+    settings = config.Settings()
+    assert settings.whatsapp_graph_version == "v23.0"
+    assert settings.whatsapp_timeout_s == 10.0
+    assert settings.whatsapp_max_audio_bytes == 5_000_000
+    assert settings.whatsapp_reply_max_chars == 4000
+
+
+def test_load_settings_reads_whatsapp_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "load_dotenv", lambda: False)
+    monkeypatch.setenv("WHATSAPP_ACCESS_TOKEN", "  wa-tok  ")
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "998877")
+    monkeypatch.setenv("WHATSAPP_VERIFY_TOKEN", "verify-me")
+    monkeypatch.setenv("WHATSAPP_APP_SECRET", "app-sec")
+    monkeypatch.setenv("WHATSAPP_GRAPH_VERSION", "v24.0")
+
+    loaded = config.load_settings()
+    assert loaded.whatsapp_access_token == "wa-tok"
+    assert loaded.whatsapp_phone_number_id == "998877"
+    assert loaded.whatsapp_verify_token == "verify-me"
+    assert loaded.whatsapp_app_secret == "app-sec"
+    assert loaded.whatsapp_graph_version == "v24.0"
+    assert loaded.whatsapp_enabled is True

@@ -13,6 +13,19 @@ SARVAM_STT_URL = "https://api.sarvam.ai/speech-to-text"
 SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
 TAMIL_LANGUAGE_CODE = "ta-IN"
 
+_MIME_FILENAMES: dict[str, str] = {
+    "audio/ogg": "audio.ogg",
+    "audio/webm": "audio.webm",
+    "audio/mpeg": "audio.mp3",
+    "audio/mp4": "audio.m4a",
+    "audio/aac": "audio.m4a",
+}
+
+
+def _upload_filename(mime: str) -> str:
+    base_mime = mime.split(";", 1)[0].strip().lower()
+    return _MIME_FILENAMES.get(base_mime, "audio.bin")
+
 
 class Transcriber(Protocol):
     """Speech-to-text boundary."""
@@ -44,11 +57,12 @@ class SarvamTranscriber:
 
     async def transcribe(self, audio: bytes, mime: str) -> str:
         content_type = mime.strip() or "audio/webm"
+        filename = _upload_filename(content_type)
         try:
             response = await self._client.post(
                 SARVAM_STT_URL,
                 headers={"api-subscription-key": self._api_key},
-                files={"file": ("audio.webm", audio, content_type)},
+                files={"file": (filename, audio, content_type)},
                 data={"model": self._model, "language_code": TAMIL_LANGUAGE_CODE},
                 timeout=8.0,
             )
@@ -70,27 +84,37 @@ class SarvamTranscriber:
 
 
 class SarvamSynthesizer:
-    """Sarvam text-to-speech REST adapter returning decoded WAV bytes."""
+    """Sarvam text-to-speech REST adapter returning decoded audio bytes."""
 
     def __init__(
-        self, api_key: str, model: str, speaker: str, client: httpx.AsyncClient
+        self,
+        api_key: str,
+        model: str,
+        speaker: str,
+        client: httpx.AsyncClient,
+        output_codec: str | None = None,
     ) -> None:
         self._api_key = api_key
         self._model = model
         self._speaker = speaker
         self._client = client
+        self._output_codec = output_codec
 
     async def synthesize(self, text_ta: str) -> bytes:
+        request_json: dict[str, str] = {
+            "text": text_ta,
+            "target_language_code": TAMIL_LANGUAGE_CODE,
+            "speaker": self._speaker,
+            "model": self._model,
+        }
+        if self._output_codec is not None:
+            request_json["output_audio_codec"] = self._output_codec
+
         try:
             response = await self._client.post(
                 SARVAM_TTS_URL,
                 headers={"api-subscription-key": self._api_key},
-                json={
-                    "text": text_ta,
-                    "target_language_code": TAMIL_LANGUAGE_CODE,
-                    "speaker": self._speaker,
-                    "model": self._model,
-                },
+                json=request_json,
                 timeout=6.0,
             )
         except httpx.HTTPError as exc:
@@ -155,4 +179,20 @@ def get_synthesizer(
         settings.sarvam_tts_model,
         settings.sarvam_tts_speaker,
         client,
+    )
+
+
+def get_whatsapp_synthesizer(
+    settings: Annotated[Settings, Depends(get_settings)],
+    client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
+) -> Synthesizer:
+    """Provide MP3 SarvamSynthesizer for WhatsApp when voice is enabled, else DisabledSpeech."""
+    if not settings.voice_enabled:
+        return DisabledSpeech()
+    return SarvamSynthesizer(
+        settings.sarvam_api_key,
+        settings.sarvam_tts_model,
+        settings.sarvam_tts_speaker,
+        client,
+        output_codec="mp3",
     )
