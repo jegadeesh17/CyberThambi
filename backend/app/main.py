@@ -572,9 +572,9 @@ async def speak_verdict(
 def _verify_whatsapp_signature(raw_body: bytes, header_sig: str, app_secret: str) -> bool:
     if not header_sig.startswith("sha256="):
         return False
-    expected = "sha256=" + hmac.new(
-        app_secret.encode("utf-8"), raw_body, hashlib.sha256
-    ).hexdigest()
+    expected = (
+        "sha256=" + hmac.new(app_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    )
     return hmac.compare_digest(header_sig.encode("utf-8"), expected.encode("utf-8"))
 
 
@@ -620,6 +620,8 @@ async def receive_whatsapp_webhook(
 
     if not isinstance(payload, dict):
         return JSONResponse(status_code=200, content={"status": "ok"})
+
+    whatsapp_bot.log_statuses(payload)
 
     seen_ids: _SeenMessageIds = request.app.state.seen_wa_ids
     if wa is not None:

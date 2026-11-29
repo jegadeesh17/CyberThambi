@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 
+import pytest
 from app import main, texts_ta
 from app.config import Settings, get_settings
 from app.speech import get_transcriber, get_whatsapp_synthesizer
@@ -252,3 +253,45 @@ def test_webhook_access_log_filter_drops_only_webhook_paths() -> None:
 def test_lifespan_installs_webhook_filter_on_uvicorn_access_logger(client: TestClient) -> None:
     filters = logging.getLogger("uvicorn.access").filters
     assert sum(isinstance(f, main._WebhookAccessLogFilter) for f in filters) == 1
+
+
+def test_whatsapp_post_logs_failed_status_after_signature_check(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    main.app.dependency_overrides[get_settings] = _wa_settings
+    main.app.dependency_overrides[get_whatsapp_client] = lambda: FakeWhatsAppClient()
+    caplog.set_level(logging.DEBUG, logger="cyber_thambi")
+
+    body = json.dumps(
+        {
+            "entry": [
+                {
+                    "changes": [
+                        {
+                            "value": {
+                                "statuses": [
+                                    {
+                                        "id": "wamid.ID",
+                                        "status": "failed",
+                                        "recipient_id": "919876543210",
+                                        "errors": [{"code": 131030, "title": "Not allowed"}],
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                }
+            ]
+        }
+    ).encode("utf-8")
+
+    bad = client.post("/api/whatsapp/webhook", content=body, headers={"X-Hub-Signature-256": "x"})
+    assert bad.status_code == 403
+    assert not [r for r in caplog.records if "status=failed" in r.getMessage()]
+
+    ok = client.post(
+        "/api/whatsapp/webhook", content=body, headers={"X-Hub-Signature-256": _sign(body)}
+    )
+    assert ok.status_code == 200
+    lines = [r.getMessage() for r in caplog.records if "status=failed" in r.getMessage()]
+    assert lines == ["channel=whatsapp status=failed error_code=131030 error_title=Not allowed"]

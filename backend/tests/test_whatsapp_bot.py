@@ -356,3 +356,72 @@ def test_whatsapp_privacy_logs_never_contain_number_ids_text_or_audio(
         audio_bytes.decode("ascii"),
     ):
         assert forbidden not in all_logs
+
+
+def _status_payload(statuses: list) -> dict:
+    return {"entry": [{"changes": [{"value": {"statuses": statuses}}]}]}
+
+
+def test_log_statuses_failed_logs_code_and_title_at_warning_without_identifiers(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="cyber_thambi")
+    whatsapp_bot.log_statuses(
+        _status_payload(
+            [
+                {
+                    "id": "wamid.SECRETID",
+                    "status": "failed",
+                    "recipient_id": "919876543210",
+                    "errors": [
+                        {
+                            "code": 131030,
+                            "title": "Recipient phone number not in allowed list",
+                            "error_data": {"details": "919876543210 is not allowed"},
+                        }
+                    ],
+                }
+            ]
+        )
+    )
+    records = [r for r in caplog.records if r.name == "cyber_thambi"]
+    assert len(records) == 1
+    assert records[0].levelno == logging.WARNING
+    line = records[0].getMessage()
+    assert line == (
+        "channel=whatsapp status=failed error_code=131030 "
+        "error_title=Recipient phone number not in allowed list"
+    )
+    assert "919876543210" not in line
+    assert "SECRETID" not in line
+
+
+def test_log_statuses_delivered_logs_at_info(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG, logger="cyber_thambi")
+    whatsapp_bot.log_statuses(
+        _status_payload([{"id": "wamid.X", "status": "delivered", "recipient_id": "9198"}])
+    )
+    records = [r for r in caplog.records if r.name == "cyber_thambi"]
+    assert [r.levelno for r in records] == [logging.INFO]
+    assert records[0].getMessage() == "channel=whatsapp status=delivered error_code=- error_title=-"
+
+
+def test_log_statuses_ignores_garbage(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG, logger="cyber_thambi")
+    for payload in (
+        None,
+        [],
+        "x",
+        {},
+        {"entry": "x"},
+        {"entry": [None, 3, {"changes": "x"}, {"changes": [None, {"value": 1}]}]},
+        _status_payload("x"),
+        _status_payload([None, 5, "s", {"status": {"a": 1}, "errors": "bad"}]),
+        _status_payload([{"status": "failed", "errors": [None]}]),
+    ):
+        whatsapp_bot.log_statuses(payload)  # type: ignore[arg-type]
+    lines = [r.getMessage() for r in caplog.records if r.name == "cyber_thambi"]
+    assert lines == [
+        "channel=whatsapp status=- error_code=- error_title=-",
+        "channel=whatsapp status=failed error_code=- error_title=-",
+    ]

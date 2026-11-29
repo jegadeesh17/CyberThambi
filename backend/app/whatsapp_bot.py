@@ -109,6 +109,53 @@ def parse_messages(payload: dict[str, Any]) -> list[Incoming]:
     return messages
 
 
+def _status_field(value: Any, limit: int = 100) -> str:
+    """Return a short single-line log value, or "-" when missing or not a string/number."""
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return "-"
+    text = " ".join(str(value).split())[:limit]
+    return text or "-"
+
+
+def log_statuses(payload: dict[str, Any]) -> None:
+    """Log the delivery status of outgoing messages from a Meta webhook payload.
+
+    Only the status, error code and error title are logged. Recipient numbers, message
+    ids and error details are never read, because they can identify a person.
+    """
+    if not isinstance(payload, dict):
+        return
+    entries = payload.get("entry")
+    if not isinstance(entries, list):
+        return
+    for entry in entries:
+        changes = entry.get("changes") if isinstance(entry, dict) else None
+        if not isinstance(changes, list):
+            continue
+        for change in changes:
+            value = change.get("value") if isinstance(change, dict) else None
+            statuses = value.get("statuses") if isinstance(value, dict) else None
+            if not isinstance(statuses, list):
+                continue
+            for raw in statuses:
+                if not isinstance(raw, dict):
+                    continue
+                status = _status_field(raw.get("status"), 20)
+                code = title = "-"
+                errors = raw.get("errors")
+                if isinstance(errors, list) and errors and isinstance(errors[0], dict):
+                    code = _status_field(errors[0].get("code"), 20)
+                    title = _status_field(errors[0].get("title"))
+                level = logging.WARNING if status == "failed" else logging.INFO
+                logger.log(
+                    level,
+                    "channel=whatsapp status=%s error_code=%s error_title=%s",
+                    status,
+                    code,
+                    title,
+                )
+
+
 # Characters WhatsApp treats as bold, italic, strike-through or monospace markers.
 _WHATSAPP_FORMAT_STRIP = str.maketrans("", "", "*_~`")
 
