@@ -1,0 +1,155 @@
+import asyncio
+import base64
+import json
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from app import config, speech
+
+
+def test_sarvam_transcriber_sends_expected_multipart_and_returns_transcript() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["key"] = request.headers.get("api-subscription-key")
+        captured["content_type"] = request.headers.get("content-type", "")
+        captured["body"] = request.read()
+        return httpx.Response(200, json={"transcript": "OTP sollunga"})
+
+    async def run() -> str:
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            transcriber = speech.SarvamTranscriber("test-key", "saarika:v2.5", client)
+            return await transcriber.transcribe(b"fake-audio-bytes", "audio/webm;codecs=opus")
+
+    transcript = asyncio.run(run())
+    assert transcript == "OTP sollunga"
+    assert captured["url"] == speech.SARVAM_STT_URL
+    assert captured["key"] == "test-key"
+    assert "multipart/form-data" in str(captured["content_type"])
+    body = bytes(captured["body"])  # type: ignore[arg-type]
+    assert b'name="file"; filename="audio.webm"' in body
+    assert b"saarika:v2.5" in body
+    assert b"ta-IN" in body
+    assert b"fake-audio-bytes" in body
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(500, json={"error": "boom"}),
+        httpx.Response(200, json={"other": "missing"}),
+        httpx.Response(200, text="not-json"),
+    ],
+)
+def test_sarvam_transcriber_raises_speech_error_on_bad_response(
+    response: httpx.Response,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return response
+
+    async def run() -> str:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            transcriber = speech.SarvamTranscriber("test-key", "saarika:v2.5", client)
+            return await transcriber.transcribe(b"audio", "audio/webm")
+
+    with pytest.raises(speech.SpeechError):
+        asyncio.run(run())
+
+
+def test_sarvam_transcriber_raises_speech_error_on_transport_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("network down", request=request)
+
+    async def run() -> str:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            transcriber = speech.SarvamTranscriber("test-key", "saarika:v2.5", client)
+            return await transcriber.transcribe(b"audio", "audio/webm")
+
+    with pytest.raises(speech.SpeechError):
+        asyncio.run(run())
+
+
+def test_sarvam_synthesizer_sends_expected_json_and_decodes_wav() -> None:
+    captured: dict[str, object] = {}
+    wav_bytes = b"RIFF\x00\x00\x00\x00WAVEfmt "
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["key"] = request.headers.get("api-subscription-key")
+        captured["json"] = json.loads(request.read().decode("utf-8"))
+        return httpx.Response(200, json={"audios": [base64.b64encode(wav_bytes).decode("ascii")]})
+
+    async def run() -> bytes:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            synthesizer = speech.SarvamSynthesizer("test-key", "bulbul:v2", "anushka", client)
+            return await synthesizer.synthesize("கவனம்")
+
+    result = asyncio.run(run())
+    assert result == wav_bytes
+    assert captured["url"] == speech.SARVAM_TTS_URL
+    assert captured["key"] == "test-key"
+    assert captured["json"] == {
+        "text": "கவனம்",
+        "target_language_code": "ta-IN",
+        "speaker": "anushka",
+        "model": "bulbul:v2",
+    }
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(500, json={"error": "boom"}),
+        httpx.Response(200, json={}),
+        httpx.Response(200, json={"audios": []}),
+        httpx.Response(200, json={"audios": ["!!!not-base64!!!"]}),
+        httpx.Response(200, text="not-json"),
+    ],
+)
+def test_sarvam_synthesizer_raises_speech_error_on_bad_response(
+    response: httpx.Response,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return response
+
+    async def run() -> bytes:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            synthesizer = speech.SarvamSynthesizer("test-key", "bulbul:v2", "anushka", client)
+            return await synthesizer.synthesize("கவனம்")
+
+    with pytest.raises(speech.SpeechError):
+        asyncio.run(run())
+
+
+def test_disabled_speech_raises_speech_disabled() -> None:
+    disabled = speech.DisabledSpeech()
+    with pytest.raises(speech.SpeechDisabled):
+        asyncio.run(disabled.transcribe(b"abc", "audio/webm"))
+    with pytest.raises(speech.SpeechDisabled):
+        asyncio.run(disabled.synthesize("கவனம்"))
+
+
+def test_providers_return_disabled_when_key_blank_and_sarvam_when_set() -> None:
+    dummy_client = SimpleNamespace()
+    blank_settings = config.Settings(sarvam_api_key="   ")
+    assert isinstance(
+        speech.get_transcriber(blank_settings, dummy_client),  # type: ignore[arg-type]
+        speech.DisabledSpeech,
+    )
+    assert isinstance(
+        speech.get_synthesizer(blank_settings, dummy_client),  # type: ignore[arg-type]
+        speech.DisabledSpeech,
+    )
+
+    active_settings = config.Settings(sarvam_api_key="live-key")
+    assert isinstance(
+        speech.get_transcriber(active_settings, dummy_client),  # type: ignore[arg-type]
+        speech.SarvamTranscriber,
+    )
+    assert isinstance(
+        speech.get_synthesizer(active_settings, dummy_client),  # type: ignore[arg-type]
+        speech.SarvamSynthesizer,
+    )

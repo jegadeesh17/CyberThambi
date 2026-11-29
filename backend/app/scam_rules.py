@@ -1,0 +1,702 @@
+"""Deterministic Tamil, Tanglish, and English scam cue rules (ADR-0003, ADR-0012)."""
+
+import unicodedata
+from dataclasses import dataclass
+from typing import Literal
+
+from app import texts_ta
+
+Level = Literal["danger", "suspicious", "not_sure"]
+Group = Literal["ASK", "PRETEXT", "PRESSURE"]
+
+_SHORT_STEM_MAX_LEN = 3
+_MAX_SPOKEN_SIGNS = 3
+_MAX_SPOKEN_CHARS = 400
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """Deterministic scam check result returned to API callers."""
+
+    level: Level
+    rule_ids: tuple[str, ...]
+    signs: tuple[str, ...]
+    headline_ta: str
+    advice_ta: tuple[str, ...]
+    spoken_ta: str
+
+
+@dataclass(frozen=True)
+class Cue:
+    """One scam signal rule with its cue group and pre-normalised stems."""
+
+    rule_id: str
+    group: Group
+    stems: tuple[str, ...]
+
+
+# Every stem is stored pre-normalised (NFC, casefolded, letters/digits/combining marks only,
+# no whitespace) in cue-table order.
+CUES: tuple[Cue, ...] = (
+    Cue(
+        rule_id="ASK_PAY",
+        group="ASK",
+        stems=(
+            "pay",
+            "upi",
+            "payment",
+            "paymant",
+            "sendmoney",
+            "transfer",
+            "tranfer",
+            "transfar",
+            "gpay",
+            "googlepay",
+            "phonepe",
+            "paytm",
+            "neft",
+            "rtgs",
+            "imps",
+            "payfine",
+            "fineamount",
+            "penalty",
+            "deposit",
+            "rupees",
+            "anuppunga",
+            "anupunga",
+            "anupu",
+            "panam",
+            "kattunga",
+            "kattanam",
+            "பணம்",
+            "ரூபாய்",
+            "ரூபா",
+            "அனுப்பு",
+            "அனுப்ப",
+            "செலுத்த",
+            "செலுத்து",
+            "அபராத",
+            "டெபாசிட்",
+            "யுபிஐ",
+            "யூபிஐ",
+            "ஜிபே",
+            "கூகுள்பே",
+            "போன்பே",
+            "பேடிஎம்",
+            "பணம்கட்ட",
+        ),
+    ),
+    Cue(
+        rule_id="ASK_OTP",
+        group="ASK",
+        stems=(
+            "otp",
+            "pin",
+            "cvv",
+            "otpee",
+            "odipi",
+            "otpi",
+            "password",
+            "passcode",
+            "mpin",
+            "tpin",
+            "upipin",
+            "atmpin",
+            "secretcode",
+            "verificationcode",
+            "ஓடிபி",
+            "ஓடிப",
+            "ஓடீபி",
+            "பின்நம்பர்",
+            "பாஸ்வேர்டு",
+            "பாஸ்வேர்ட்",
+            "கடவுச்சொல்",
+            "ரகசியஎண்",
+            "சிவிவி",
+        ),
+    ),
+    Cue(
+        rule_id="ASK_INSTALL",
+        group="ASK",
+        stems=(
+            "apk",
+            "app",
+            "ஆப்",
+            "install",
+            "instal",
+            "download",
+            "downlod",
+            "playstore",
+            "sideload",
+            "apkfile",
+            "நிறுவ",
+            "நிறுவு",
+            "டவுன்லோட்",
+            "டவுன்லோடு",
+            "இன்ஸ்டால்",
+            "ஏபிகே",
+        ),
+    ),
+    Cue(
+        rule_id="ASK_REMOTE_APP",
+        group="ASK",
+        stems=(
+            "anydesk",
+            "anydsk",
+            "anidesk",
+            "teamviewer",
+            "teamview",
+            "quicksupport",
+            "rustdesk",
+            "ultraviewer",
+            "screenshare",
+            "shareyourscreen",
+            "screenaccess",
+            "remoteaccess",
+            "remotecontrol",
+            "எனிடெஸ்க்",
+            "எனிடெக்ஸ்",
+            "டீம்வியூவர்",
+            "டீம்வியுவர்",
+            "குவிக்சப்போர்ட்",
+            "திரைபகிர்",
+            "ஸ்கிரீன்ஷேர்",
+            "ஸ்கிரீன்ஷேரிங்",
+        ),
+    ),
+    Cue(
+        rule_id="ASK_LINK",
+        group="ASK",
+        stems=(
+            "url",
+            "click",
+            "clik",
+            "clicklink",
+            "openlink",
+            "taplink",
+            "linkla",
+            "http",
+            "https",
+            "bitly",
+            "tinyurl",
+            "லிங்க்",
+            "லிங்க",
+            "கிளிக்",
+            "இணைப்பைகிளிக்",
+        ),
+    ),
+    Cue(
+        rule_id="ASK_ID_DETAILS",
+        group="ASK",
+        stems=(
+            "pan",
+            "aadhaar",
+            "aadhar",
+            "adhar",
+            "adhaar",
+            "pancard",
+            "bankdetails",
+            "accountnumber",
+            "accountno",
+            "cardnumber",
+            "cardno",
+            "debitcard",
+            "creditcard",
+            "expirydate",
+            "ifsc",
+            "ஆதார்",
+            "பான்கார்டு",
+            "பேன்கார்டு",
+            "வங்கிவிவரம்",
+            "கணக்குஎண்",
+            "அட்டைஎண்",
+            "ஏடிஎம்எண்",
+            "கார்டுநம்பர்",
+            "டெபிட்கார்டு",
+            "கிரெடிட்கார்டு",
+        ),
+    ),
+    Cue(
+        rule_id="PRETEXT_POLICE",
+        group="PRETEXT",
+        stems=(
+            "cbi",
+            "fir",
+            "ncb",
+            "cid",
+            "police",
+            "polees",
+            "polic",
+            "customs",
+            "custom",
+            "court",
+            "warrant",
+            "arrest",
+            "arrested",
+            "parcel",
+            "courier",
+            "drugs",
+            "drug",
+            "narcotics",
+            "mdma",
+            "passport",
+            "cybercrime",
+            "cybercell",
+            "trai",
+            "simblock",
+            "moneylaundering",
+            "போலீஸ்",
+            "காவல்",
+            "சிபிஐ",
+            "சுங்கத்துறை",
+            "கஸ்டம்ஸ்",
+            "நீதிமன்ற",
+            "கோர்ட்",
+            "வாரண்ட்",
+            "கைது",
+            "பார்சல்",
+            "கொரியர்",
+            "போதைப்பொருள்",
+            "போதை",
+            "வழக்கு",
+            "சைபர்செல்",
+        ),
+    ),
+    Cue(
+        rule_id="PRETEXT_DIGITAL_ARREST",
+        group="PRETEXT",
+        stems=(
+            "digitalarrest",
+            "digtalarrest",
+            "digitalarest",
+            "dijitalarrest",
+            "videocallarrest",
+            "virtualarrest",
+            "housearrest",
+            "skypearrest",
+            "whatsapparrest",
+            "டிஜிட்டல்கைது",
+            "டிஜிட்டல்அரெஸ்ட்",
+            "டிஜிடல்அரெஸ்ட்",
+            "டிஜிட்டல்அரஸ்ட்",
+            "வீடியோகால்கைது",
+        ),
+    ),
+    Cue(
+        rule_id="PRETEXT_EB",
+        group="PRETEXT",
+        stems=(
+            "eb",
+            "tneb",
+            "tangedco",
+            "electricity",
+            "electrcity",
+            "currentbill",
+            "powerbill",
+            "powercut",
+            "disconnect",
+            "disconnected",
+            "ebbill",
+            "மின்வாரிய",
+            "மின்சார",
+            "மின்கட்டண",
+            "மின்இணைப்பு",
+            "கரண்ட்பில்",
+            "கரண்ட்",
+            "துண்டிக்க",
+        ),
+    ),
+    Cue(
+        rule_id="PRETEXT_BANK_KYC",
+        group="PRETEXT",
+        stems=(
+            "kyc",
+            "sbi",
+            "rbi",
+            "bank",
+            "bankaccount",
+            "accountblock",
+            "accountblocked",
+            "cardblock",
+            "cardblocked",
+            "blocked",
+            "freeze",
+            "frozen",
+            "suspend",
+            "suspended",
+            "deactivat",
+            "kycupdate",
+            "ekyc",
+            "rekyc",
+            "panupdate",
+            "hdfc",
+            "icici",
+            "indianbank",
+            "canara",
+            "axisbank",
+            "வங்கி",
+            "கேஒய்சி",
+            "கேவைசி",
+            "கணக்குமுடக்க",
+            "முடக்கப்படும்",
+            "முடக்க",
+            "பிளாக்",
+            "அக்கவுண்ட்",
+        ),
+    ),
+    Cue(
+        rule_id="PRETEXT_PRIZE",
+        group="PRETEXT",
+        stems=(
+            "win",
+            "won",
+            "prize",
+            "prise",
+            "lottery",
+            "lotery",
+            "jackpot",
+            "winner",
+            "luckydraw",
+            "reward",
+            "gift",
+            "cashback",
+            "scratchcard",
+            "பரிசு",
+            "லாட்டரி",
+            "லக்கி",
+            "வெற்றி",
+            "வென்ற",
+            "ஜாக்பாட்",
+            "பரிச",
+            "கேஷ்பேக்",
+        ),
+    ),
+    Cue(
+        rule_id="PRETEXT_JOB",
+        group="PRETEXT",
+        stems=(
+            "job",
+            "parttime",
+            "workfromhome",
+            "wfh",
+            "likevideos",
+            "youtube",
+            "telegram",
+            "task",
+            "tasks",
+            "prepaidtask",
+            "salary",
+            "hiring",
+            "dataentry",
+            "பகுதிநேர",
+            "வேலைவாய்ப்பு",
+            "வீட்டிலிருந்தே",
+            "லைக்பண்ண",
+            "டெலிகிராம்",
+            "டாஸ்க்",
+            "வேலை",
+        ),
+    ),
+    Cue(
+        rule_id="PRETEXT_TRADING",
+        group="PRETEXT",
+        stems=(
+            "trading",
+            "tradng",
+            "sharemarket",
+            "stockmarket",
+            "crypto",
+            "bitcoin",
+            "forex",
+            "doublemoney",
+            "guaranteed",
+            "guranteed",
+            "profit",
+            "returns",
+            "investment",
+            "invest",
+            "ipo",
+            "sebi",
+            "டிரேடிங்",
+            "பங்குச்சந்தை",
+            "ஷேர்மார்க்கெட்",
+            "கிரிப்டோ",
+            "இரட்டிப்பு",
+            "லாபம்",
+            "முதலீடு",
+        ),
+    ),
+    Cue(
+        rule_id="PRETEXT_REFUND",
+        group="PRETEXT",
+        stems=(
+            "refund",
+            "refnd",
+            "sentbymistake",
+            "wrongtransfer",
+            "mistakenly",
+            "wronglysent",
+            "sendback",
+            "returnmoney",
+            "excesspayment",
+            "ரீபண்ட்",
+            "ரீஃபண்ட்",
+            "தவறாகஅனுப்ப",
+            "தவறுதலாக",
+            "மாற்றிஅனுப்ப",
+            "திருப்பிஅனுப்ப",
+            "திரும்பஅனுப்பு",
+        ),
+    ),
+    Cue(
+        rule_id="PRETEXT_CHALLAN",
+        group="PRETEXT",
+        stems=(
+            "challan",
+            "chalan",
+            "echallan",
+            "trafficfine",
+            "trafficpolice",
+            "parivahan",
+            "vahan",
+            "rto",
+            "சலான்",
+            "இசலான்",
+            "போக்குவரத்து",
+            "வாகனஅபராதம்",
+            "பரிவாகன்",
+        ),
+    ),
+    Cue(
+        rule_id="PRETEXT_RECOVERY",
+        group="PRETEXT",
+        stems=(
+            "recover",
+            "recovery",
+            "recovry",
+            "lostmoney",
+            "scamhelpdesk",
+            "refundhelpdesk",
+            "getmoneyback",
+            "மீட்டு",
+            "மீட்க",
+            "இழந்தபணம்",
+            "போனபணம்",
+            "திரும்பப்பெற",
+        ),
+    ),
+    Cue(
+        rule_id="PRESSURE_URGENT",
+        group="PRESSURE",
+        stems=(
+            "now",
+            "urgent",
+            "urgnt",
+            "immediately",
+            "immediatly",
+            "within1hour",
+            "withinonehour",
+            "withinanhour",
+            "todayonly",
+            "tonight",
+            "lastchance",
+            "expire",
+            "expires",
+            "deadline",
+            "hurry",
+            "udane",
+            "ippove",
+            "ippo",
+            "indru",
+            "inraiku",
+            "உடனே",
+            "உடனடியாக",
+            "இப்போவே",
+            "இப்பவே",
+            "இப்போதே",
+            "அவசர",
+            "இன்று",
+            "இன்றைக்கு",
+            "இரவு",
+            "மணிநேர",
+        ),
+    ),
+    Cue(
+        rule_id="PRESSURE_STAY_ON_CALL",
+        group="PRESSURE",
+        stems=(
+            "dontcut",
+            "donotcut",
+            "dontdisconnect",
+            "stayoncall",
+            "stayonthecall",
+            "keepcalling",
+            "holdtheline",
+            "dontendcall",
+            "cutpannadha",
+            "cutpannathinga",
+            "cutpannadhe",
+            "போனைகட்பண்ணாதீங்க",
+            "கட்பண்ணாதீங்க",
+            "கட்பண்ணாதே",
+            "போனைவைக்காதீங்க",
+            "இணைப்பைதுண்டிக்காதீங்க",
+            "லைன்லயேஇருங்க",
+            "கால்லயேஇருங்க",
+        ),
+    ),
+    Cue(
+        rule_id="PRESSURE_SECRET",
+        group="PRESSURE",
+        stems=(
+            "donttell",
+            "donottell",
+            "keepsecret",
+            "secret",
+            "confidential",
+            "tellanyone",
+            "tellnobody",
+            "dontshare",
+            "yaarkittayum",
+            "yarkitayum",
+            "solladha",
+            "sollathinga",
+            "solladhe",
+            "யார்கிட்டயும்சொல்லாதீங்க",
+            "யாரிடமும்சொல்லாதீர்கள்",
+            "யாரிடமும்சொல்லாதே",
+            "ரகசியமா",
+            "ரகசியம்",
+            "வெளியேசொல்லாத",
+        ),
+    ),
+    Cue(
+        rule_id="PRESSURE_THREAT",
+        group="PRESSURE",
+        stems=(
+            "jail",
+            "prison",
+            "legalaction",
+            "policecase",
+            "courtnotice",
+            "blacklisted",
+            "blockedforever",
+            "willbearrested",
+            "getarrested",
+            "arrestpannuvom",
+            "arrestaayidum",
+            "blockaayidum",
+            "blockaagum",
+            "cutaagum",
+            "சிறை",
+            "ஜெயில்",
+            "சட்டநடவடிக்கை",
+            "நடவடிக்கைஎடு",
+            "கைதுசெய்ய",
+            "கைதுபண்ண",
+            "பிளாக்ஆயிடும்",
+            "துண்டிக்கப்படும்",
+            "அபராதம்விதிக்க",
+        ),
+    ),
+)
+
+_HIGH_RISK_SOLO_RULES = frozenset({"PRETEXT_DIGITAL_ARREST", "ASK_REMOTE_APP"})
+
+
+def normalise_tokens(text: str) -> list[str]:
+    """Return NFC-normalised, casefolded tokens keeping letters, digits, and combining marks."""
+    folded = unicodedata.normalize("NFC", text).casefold()
+    cleaned = "".join(
+        ch if unicodedata.category(ch)[0] in ("L", "N", "M") else " " for ch in folded
+    )
+    return cleaned.split()
+
+
+def normalise_stem(text: str) -> str:
+    """Return the compact normalised form of a stem with whitespace removed."""
+    return "".join(normalise_tokens(text))
+
+
+def word_count(text: str) -> int:
+    """Return whitespace-separated word count (ADR-0011)."""
+    return len(text.split())
+
+
+def _cue_matches(cue: Cue, tokens: list[str], compact: str) -> bool:
+    for stem in cue.stems:
+        if len(stem) <= _SHORT_STEM_MAX_LEN:
+            if any(tok.startswith(stem) for tok in tokens):
+                return True
+        elif stem in compact:
+            return True
+    return False
+
+
+def _pick_level(matched_ids: set[str], matched_groups: set[Group]) -> Level:
+    if not matched_ids:
+        return "not_sure"
+    if matched_ids & _HIGH_RISK_SOLO_RULES:
+        return "danger"
+    if "ASK" in matched_groups and (
+        "PRETEXT" in matched_groups or "PRESSURE" in matched_groups
+    ):
+        return "danger"
+    return "suspicious"
+
+
+def _build_advice(level: Level) -> tuple[str, ...]:
+    core = texts_ta.ADVICE_CORE if level != "not_sure" else (texts_ta.NOT_SURE_LINE,)
+    return core + (texts_ta.CALL_FAMILY_LINE, texts_ta.CALL_1930_LINE)
+
+
+def _build_spoken_ta(
+    headline_ta: str,
+    signs: tuple[str, ...],
+    advice_ta: tuple[str, ...],
+) -> str:
+    top_signs = signs[:_MAX_SPOKEN_SIGNS]
+    for count in range(len(top_signs), -1, -1):
+        parts = [headline_ta]
+        if count > 0:
+            joined_signs = texts_ta.SPOKEN_SIGNS_SEP.join(top_signs[:count])
+            parts.append(
+                f"{texts_ta.SPOKEN_SIGNS_PREFIX}{joined_signs}{texts_ta.SPOKEN_SIGNS_SUFFIX}"
+            )
+        parts.extend((advice_ta[0], texts_ta.CALL_FAMILY_LINE, texts_ta.CALL_1930_LINE))
+        candidate = texts_ta.SPOKEN_PART_SEP.join(parts)
+        if len(candidate) < _MAX_SPOKEN_CHARS:
+            return candidate
+    # Fallback without signs if constants ever exceed budget
+    return texts_ta.SPOKEN_PART_SEP.join(
+        (headline_ta, advice_ta[0], texts_ta.CALL_FAMILY_LINE, texts_ta.CALL_1930_LINE)
+    )[: _MAX_SPOKEN_CHARS - 1]
+
+
+def check(text: str) -> Verdict:
+    """Evaluate input text against deterministic scam cues and return a Verdict."""
+    tokens = normalise_tokens(text)
+    compact = "".join(tokens)
+
+    matched_ids: list[str] = []
+    matched_groups: set[Group] = set()
+    for cue in CUES:
+        if _cue_matches(cue, tokens, compact):
+            matched_ids.append(cue.rule_id)
+            matched_groups.add(cue.group)
+
+    level = _pick_level(set(matched_ids), matched_groups)
+    rule_ids = tuple(matched_ids)
+    signs = tuple(texts_ta.SIGNS[rule_id] for rule_id in rule_ids)
+    headline_ta = texts_ta.HEADLINES[level]
+    advice_ta = _build_advice(level)
+    spoken_ta = _build_spoken_ta(headline_ta, signs, advice_ta)
+
+    return Verdict(
+        level=level,
+        rule_ids=rule_ids,
+        signs=signs,
+        headline_ta=headline_ta,
+        advice_ta=advice_ta,
+        spoken_ta=spoken_ta,
+    )

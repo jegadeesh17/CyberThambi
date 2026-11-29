@@ -1,0 +1,132 @@
+from dataclasses import fields
+
+from app import scam_rules, texts_ta
+
+
+def test_ask_plus_pretext_is_danger() -> None:
+    verdict = scam_rules.check("Bank account blocked, send OTP")
+    assert verdict.level == "danger"
+    assert "ASK_OTP" in verdict.rule_ids
+    assert "PRETEXT_BANK_KYC" in verdict.rule_ids
+
+
+def test_ask_plus_pressure_is_danger() -> None:
+    verdict = scam_rules.check("Send money urgently right now")
+    assert verdict.level == "danger"
+    assert "ASK_PAY" in verdict.rule_ids
+    assert "PRESSURE_URGENT" in verdict.rule_ids
+
+
+def test_digital_arrest_alone_is_danger() -> None:
+    solo = scam_rules.check("டிஜிட்டல் அரெஸ்ட்")
+    assert solo.level == "danger"
+    assert solo.rule_ids == ("PRETEXT_DIGITAL_ARREST",)
+
+    phrase = scam_rules.check("This is a digital arrest")
+    assert phrase.level == "danger"
+    assert "PRETEXT_DIGITAL_ARREST" in phrase.rule_ids
+
+
+def test_remote_app_alone_is_danger() -> None:
+    verdict = scam_rules.check("Please open AnyDesk")
+    assert verdict.level == "danger"
+    assert verdict.rule_ids == ("ASK_REMOTE_APP",)
+
+
+def test_single_other_group_is_suspicious() -> None:
+    assert scam_rules.check("Share your OTP").level == "suspicious"
+    assert scam_rules.check("You won a lottery prize").level == "suspicious"
+    assert scam_rules.check("Do not tell anyone about this").level == "suspicious"
+
+
+def test_pretext_plus_pressure_without_ask_is_suspicious() -> None:
+    verdict = scam_rules.check("EB power cut tonight, act urgent and keep it secret")
+    assert verdict.level == "suspicious"
+    assert "PRETEXT_EB" in verdict.rule_ids
+    assert "PRESSURE_URGENT" in verdict.rule_ids
+
+
+def test_nothing_matched_is_not_sure_with_empty_rules_and_signs() -> None:
+    verdict = scam_rules.check("Helloamma, lunch ready")
+    assert verdict.level == "not_sure"
+    assert verdict.rule_ids == ()
+    assert verdict.signs == ()
+
+
+def test_advice_always_ends_with_family_and_1930_lines() -> None:
+    samples = [
+        "digital arrest",
+        "lottery prize",
+        "good morning",
+    ]
+    for sample in samples:
+        verdict = scam_rules.check(sample)
+        assert verdict.advice_ta[-2:] == (
+            texts_ta.CALL_FAMILY_LINE,
+            texts_ta.CALL_1930_LINE,
+        )
+
+
+def test_danger_and_suspicious_include_advice_core() -> None:
+    for sample in ("digital arrest", "lottery prize"):
+        verdict = scam_rules.check(sample)
+        for line in texts_ta.ADVICE_CORE:
+            assert line in verdict.advice_ta
+
+
+def test_not_sure_includes_not_sure_line() -> None:
+    verdict = scam_rules.check("vanakkam epdi irukinga")
+    assert verdict.level == "not_sure"
+    assert texts_ta.NOT_SURE_LINE in verdict.advice_ta
+    assert verdict.headline_ta == texts_ta.HEADLINES["not_sure"]
+
+
+def test_spoken_ta_under_400_chars_for_max_match() -> None:
+    # Trigger all 20 cues in a single input
+    everything = (
+        "pay otp install anydesk click aadhaar police digital arrest eb bank "
+        "prize job trading refund challan recover urgent dont cut dont tell jail"
+    )
+    verdict = scam_rules.check(everything)
+    assert len(verdict.rule_ids) == len(scam_rules.CUES)
+    assert len(verdict.spoken_ta) < 400
+    assert "\n" not in verdict.spoken_ta
+
+
+def test_determinism_across_repeated_calls() -> None:
+    sample = "CBI officer பேசுறேன், digital arrest, OTP சொல்லுங்க"
+    results = [scam_rules.check(sample) for _ in range(3)]
+    assert results[0] == results[1] == results[2]
+
+
+def test_short_stem_boundary_rule() -> None:
+    # 'pin' (3 chars) must not match inside 'shopping'
+    assert "ASK_OTP" not in scam_rules.check("I went shopping today").rule_ids
+    # 'otp' (3 chars) matches at token start ('otpa')
+    assert "ASK_OTP" in scam_rules.check("unga otpa sollunga").rule_ids
+    # 'eb' (2 chars) must not match inside 'website'
+    assert "PRETEXT_EB" not in scam_rules.check("visit website").rule_ids
+
+
+def test_verdict_fields_are_tuples_and_signs_match_constants() -> None:
+    verdict = scam_rules.check("AnyDesk and OTP urgent")
+    assert isinstance(verdict.rule_ids, tuple)
+    assert isinstance(verdict.signs, tuple)
+    assert isinstance(verdict.advice_ta, tuple)
+    assert verdict.headline_ta == texts_ta.HEADLINES[verdict.level]
+    assert verdict.signs == tuple(texts_ta.SIGNS[rid] for rid in verdict.rule_ids)
+    assert [f.name for f in fields(scam_rules.Verdict)] == [
+        "level",
+        "rule_ids",
+        "signs",
+        "headline_ta",
+        "advice_ta",
+        "spoken_ta",
+    ]
+
+
+def test_word_count_matches_whitespace_split() -> None:
+    assert scam_rules.word_count("") == 0
+    assert scam_rules.word_count("   ") == 0
+    assert scam_rules.word_count("OTP kettaanga") == 2
+    assert scam_rules.word_count("Bank KYC OTP urgent") == 4
