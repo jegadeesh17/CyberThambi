@@ -97,7 +97,7 @@ jobs:
       - name: A scam message is judged dangerous
         run: |
           curl -fsS --form-string "text=OTP sollunga, ungal bank account block aagum" \
-            http://localhost:8000/api/check | jq -e '.level == "danger"'
+            http://localhost:8000/api/check | jq -e '.verdict.level == "danger"'
 
       - name: WhatsApp webhook is hidden (404) when WhatsApp is not configured
         run: |
