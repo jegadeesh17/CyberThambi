@@ -4,7 +4,7 @@ Why Cyber Thambi is built the way it is: one record per significant decision, ol
 
 | ID | Title | Status | Date |
 |---|---|---|---|
-| [ADR-0001](#adr-0001-web-app-not-a-whatsapp-bot) | Web app, not a WhatsApp bot | Accepted | 2026-11-27 |
+| [ADR-0001](#adr-0001-web-app-not-a-whatsapp-bot) | Web app, not a WhatsApp bot | Superseded in part by ADR-0014 | 2026-11-27 |
 | [ADR-0002](#adr-0002-sarvam-for-speech-in-both-directions) | Sarvam for speech in both directions | Accepted | 2026-11-27 |
 | [ADR-0003](#adr-0003-deterministic-rules-not-an-llm-decide-the-verdict) | Deterministic rules, not an LLM, decide the verdict | Accepted | 2026-11-27 |
 | [ADR-0004](#adr-0004-never-give-a-safe-verdict) | Never give a safe verdict | Accepted | 2026-11-27 |
@@ -16,11 +16,14 @@ Why Cyber Thambi is built the way it is: one record per significant decision, ol
 | [ADR-0010](#adr-0010-spoken-audio-inside-the-check-response-with-a-speak-fallback) | Spoken audio inside the check response, with a speak fallback | Accepted | 2026-11-27 |
 | [ADR-0011](#adr-0011-whitespace-word-count-for-the-tell-me-more-rule) | Whitespace word count for the tell-me-more rule | Accepted | 2026-11-27 |
 | [ADR-0012](#adr-0012-stem-substring-matching-and-its-false-alarms) | Stem substring matching and its false alarms | Accepted | 2026-11-27 |
+| [ADR-0013](#adr-0013-bundled-noto-sans-tamil-fonts) | Bundled Noto Sans Tamil fonts | Accepted | 2026-11-28 |
+| [ADR-0014](#adr-0014-whatsapp-voice-note-contact-as-the-main-channel-web-app-as-keyless-demo) | WhatsApp voice-note contact as the main channel; web app as keyless demo | Accepted | 2026-11-29 |
+| [ADR-0015](#adr-0015-no-family-number-on-the-whatsapp-channel-ask-the-user-to-forward-the-reply) | No family number on the WhatsApp channel; ask the user to forward the reply | Accepted | 2026-11-29 |
 
 ## ADR-0001: Web app, not a WhatsApp bot
 
 Date: 2026-11-27
-Status: Accepted
+Status: Superseded in part by ADR-0014
 
 ### Context
 Older users already live in WhatsApp, so a bot there looks natural. But WhatsApp's 2026 business rules ban general "AI provider" bots and charge per message, and a bot needs a hosted number and approval.
@@ -220,3 +223,62 @@ Exact words (too brittle for speech errors); fuzzy edit-distance matching (more 
 
 ### Consequences
 Harmless text can still raise a false alarm. For example, "bank" in family news gives "Suspicious". We accept this because the lowest level is "Not sure", never "safe", and the harmless test corpus only has to avoid "Danger". A short stem merged into the previous word (for example "ungaotp") is missed, so the corpus covers merged-word errors through the longer stems.
+
+## ADR-0013: Bundled Noto Sans Tamil fonts
+
+Date: 2026-11-28
+Status: Accepted
+
+### Context
+The screen is mostly large Tamil text read by older people, often on budget Android phones. Built-in Tamil fonts differ from phone to phone in shape, width and line height, which makes a single-column 360 px layout hard to keep stable. Loading fonts from a public font service would send every visitor's address to a third party and would fail without internet.
+
+### Decision
+The frontend depends on `@fontsource-variable/noto-sans` and `@fontsource-variable/noto-sans-tamil`. `main.tsx` imports them, and Vite copies the font files into the build, so FastAPI serves them from the same origin as the page.
+
+### Alternatives considered
+The phone's own fonts (no download, but uneven Tamil rendering); a public font service (no bundle cost, but a third-party request and no offline use).
+
+### Consequences
+Two more npm dependencies and extra font downloads on first load (the browser fetches only the script subsets a page uses, then caches them). The screen looks the same on every device, and the browser contacts no server other than the app itself.
+
+## ADR-0014: WhatsApp voice-note contact as the main channel; web app as keyless demo
+
+Date: 2026-11-29
+Status: Accepted
+
+### Context
+ADR-0001 chose a web page over a WhatsApp bot. Since then the project owner weighed how the app is really used. Older users already live in WhatsApp: they send voice notes and forward messages every day. Typing a web address in the heat of the moment, with a scammer still on the line, is unrealistic. Some of ADR-0001's objections also turned out smaller for this build: Meta's WhatsApp Cloud API gives a free test number with up to 5 recipients, needs no business approval in test mode, and our checker is a rules-based, single-purpose bot rather than a general-purpose AI assistant. Two of ADR-0001's reasons still hold: the build must run with `docker compose up` and no keys at all, and WhatsApp needs keys; and per-message pricing for a production number is unresolved.
+
+### Decision
+This decision supersedes ADR-0001 in part. The main channel is a WhatsApp contact: the person saves "Cyber Thambi" as a contact, sends a voice note (or forwards or types a message), and gets back the Tamil verdict as a WhatsApp text, followed by a Tamil audio reply. The web app stays as the keyless demo and the backup channel: with no WhatsApp settings the app behaves exactly as before, and the webhook routes answer 404.
+
+How it is built (details in the architecture's "WhatsApp channel" section):
+- The same `scam_rules.check`, Tamil texts and Sarvam speech seam serve both channels. Rules, not a language model, still decide the verdict (ADR-0003).
+- Meta signs every webhook call (`X-Hub-Signature-256`), and the server processes nothing unsigned, because anyone who found the address could otherwise spend the Sarvam credits.
+- The webhook answers at once and handles the message in the background, because Meta retries slow webhooks. Repeat deliveries are skipped using an in-memory, bounded set of hashed message ids.
+- The text verdict is sent first and the audio second, so the verdict never waits on speech synthesis.
+- The audio reply is MP3, which WhatsApp accepts and Sarvam can return directly, so no audio conversion tool is needed.
+- No new dependency: httpx, the standard library and FastAPI are enough.
+
+### Alternatives considered
+Keep the web app only (ADR-0001; rejected: it asks too much of the person at the worst moment). WhatsApp only (rejected: no keyless demo, and the app would depend entirely on one platform's approval). An Ogg/Opus "voice note" style reply (rejected for now: it is unconfirmed whether Sarvam's opus output comes in an Ogg container). A WhatsApp SDK or an audio converter (rejected: more dependencies for no gain).
+
+### Consequences
+Meta becomes a second external processor: it carries the person's messages and our replies. The phone number is used only to reply and is never stored or logged; ADR-0006 still holds. To receive webhooks, the laptop must be reachable from the internet through a tunnel, which also makes the web app reachable at the tunnel address while it runs. The temporary Meta access token expires after about 24 hours and must be renewed. Meta keeps discretion over its 2026 "AI provider" terms, and production numbers are charged per message; both stay open questions. If WhatsApp access is ever withdrawn, the web app still works.
+
+## ADR-0015: No family number on the WhatsApp channel; ask the user to forward the reply
+
+Date: 2026-11-29
+Status: Accepted
+
+### Context
+On the web, the family member's name and number live in the browser's localStorage, so the server never sees them (ADR-0005, ADR-0006). A WhatsApp bot has no browser: offering a "call family" step would mean the server keeping each person's family number.
+
+### Decision
+The WhatsApp channel stores no family number. After the 1930 helpline line and the cyber-crime report link, every verdict reply adds a Tamil line asking the person to forward the message to their son or daughter now, then a line saying we do not keep their voice or their words. This keeps ADR-0006 unchanged.
+
+### Alternatives considered
+Storing a family number per sender (breaks the "we store nothing" promise and needs consent and retention rules); messaging the family automatically (needs that stored number, messages the bot would send first, and consent from the relative).
+
+### Consequences
+Nothing reaches the family unless the person forwards the reply, which WhatsApp makes one tap. The server keeps no per-person data, so there is nothing to protect, export or delete.

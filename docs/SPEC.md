@@ -1,16 +1,16 @@
 # Cyber Thambi: Product Specification
 
-What Cyber Thambi does, for whom, and the testable criteria it must meet. Scope approved by the project owner on 2026-11-27.
+What Cyber Thambi does, for whom, and the testable criteria it must meet. Scope approved by the project owner on 2026-11-27; WhatsApp made the main channel on 2026-11-29 ([ADR-0014](DECISIONS.md#adr-0014-whatsapp-voice-note-contact-as-the-main-channel-web-app-as-keyless-demo)).
 
 ## 1. Summary
 
-- **Vision:** after a worrying call or message, an older person presses one big button, describes it in Tamil (Tanglish and English words included), and gets a written and spoken Tamil verdict, Danger / Suspicious / Not sure, with the warning signs found, plain advice and one-tap buttons to call family or the 1930 cyber-crime helpline. It is one narrow check, not a chatbot and not a full product.
-- **Posture:** Prototype (hackathon build, 2026-11-27 to 2026-11-30). Runs locally with `docker compose up` at http://localhost:8000. No deployment.
-- **Primary persona:** a Tamil-speaking person aged 60+ in Tamil Nadu, using an Android phone, with low confidence typing. They have just had a call or message asking for money, an OTP, a "verification" or an app install.
-- **Second user:** their adult child, who opens the app on the parent's phone once and sets the family number.
+- **Vision:** after a worrying call or message, an older person sends a WhatsApp voice note in Tamil (Tanglish and English words included), or forwards the message, to a saved "Cyber Thambi" contact, and gets back a written and then a spoken Tamil verdict, Danger / Suspicious / Not sure, with the warning signs found, plain advice, the 1930 cyber-crime helpline and a line asking them to forward the reply to family. The one-screen web app is the keyless demo and the backup channel, with a big mic button and one-tap buttons to call family or 1930. It is one narrow check, not a chatbot and not a full product.
+- **Posture:** Prototype (hackathon build, 2026-11-27 to 2026-11-30). Runs locally with `docker compose up` at http://localhost:8000. No deployment; the WhatsApp channel reaches the laptop through a tunnel and Meta's free test number.
+- **Primary persona:** a Tamil-speaking person aged 60+ in Tamil Nadu, using an Android phone and WhatsApp every day, comfortable sending voice notes and forwarding messages but with low confidence typing. They have just had a call or message asking for money, an OTP, a "verification" or an app install.
+- **Second user:** their adult child, who saves the "Cyber Thambi" contact on the parent's phone, receives replies the parent forwards, and on the web app sets the family number once.
 - **Release scope:**
-  - **M1:** the full flow working with no secret keys: scam rules, API, one-screen UI, Docker. Speech is tested with fakes.
-  - **M2:** real Sarvam speech both ways (speech-to-text and text-to-speech), a real-user test with 2-3 older people, and polish.
+  - **M1:** the full web flow working with no secret keys: scam rules, API, one-screen UI, Docker. Speech is tested with fakes. The WhatsApp webhook's routing, signature check and de-duplication are tested with fakes.
+  - **M2:** real Sarvam speech both ways (speech-to-text and text-to-speech), the WhatsApp check end to end, a real-user test with 2-3 older people, and polish.
   Each criterion below is tagged `[M1]` or `[M2]`.
 
 ### User-facing strings
@@ -34,6 +34,17 @@ Shown here in English. The Tamil wording lives in `backend/app/texts_ta.py` (ver
 | S-HEARD | What I heard |
 | S-CHECK / S-CHECK-AGAIN | Check / Check again |
 | S-EXAMPLES | Try an example |
+| S-WA-HEARD | What I heard (prefix of the WhatsApp heard line) |
+| S-WA-1930 | Call 1930, the cyber-crime helpline |
+| S-WA-REPORT | Report at https://cybercrime.gov.in |
+| S-WA-FORWARD | Forward this message to your son or daughter now. |
+| S-WA-PRIVACY | We do not keep your voice or your words. |
+| S-WA-MORE-DETAIL | Please tell a little more: who contacted you and what did they ask for? (wording is our assumption) |
+| S-WA-CANT-HEAR | I couldn't hear. Please send the voice note again, or type the message. |
+| S-WA-VOICE-DOWN | I couldn't process that voice note. Please send a shorter one (under 30 seconds), or type or forward the message. |
+| S-WA-UNSUPPORTED | Please send a voice note, or forward the message you got. |
+
+The S-WA strings are the `WA_*` constants in `backend/app/texts_ta.py`; the level words (`WA_LEVEL_LABELS`) reuse the meanings Danger, Suspicious and Not sure.
 
 ## 2. User journeys
 
@@ -72,6 +83,17 @@ Shown here in English. The Tamil wording lives in `backend/app/texts_ta.py` (ver
 1. A collapsible S-EXAMPLES row holds 4 sample Tamil/Tanglish descriptions: a digital-arrest call, an EB power-cut SMS, a bank KYC OTP request, and a harmless message from a relative.
 2. Tapping one fills the box and runs the check.
 3. With `?demo=off` in the URL the row is hidden (used for recording the demo).
+
+### J8. WhatsApp check
+Starts from the same rules and speech as J2-J4; the person never opens the web app.
+1. The person opens the saved "Cyber Thambi" contact in WhatsApp and sends a voice note describing the call or message, or types it, or forwards the message they got.
+2. A Tamil text reply arrives first: a red, amber or grey circle with the level word in bold (never green), the one-line headline, "What I heard" with the heard text so they can check it, the signs found as a bulleted list, the advice as a numbered list, the 1930 helpline line, https://cybercrime.gov.in, S-WA-FORWARD and S-WA-PRIVACY.
+3. A Tamil audio reply of the spoken verdict arrives after the text. If the audio cannot be made, the text reply stands on its own.
+4. A typed or forwarded text gets the same text reply and audio, with "What I heard" showing the text.
+5. If the input is 1 or 2 words, the reply also carries S-WA-MORE-DETAIL.
+6. If no words are heard, the only reply is S-WA-CANT-HEAR. If speech fails, times out or the note is too long, the only reply is S-WA-VOICE-DOWN.
+7. An image, sticker or other unsupported message gets S-WA-UNSUPPORTED.
+8. To involve family, the person forwards the reply; the bot never messages anyone first.
 
 ## 3. Acceptance criteria
 
@@ -181,16 +203,59 @@ Numbered sequentially across the document. Each line is checkable by an automate
 - AC-77 [M1] Given log output at every level during a test run of voice and typed checks, When it is searched, Then it contains only timings, rule ids and error class names, and none of the input text, heard text or audio.
 - AC-78 [M1] Given the family name and number, When the app is used, Then they exist only in the browser's localStorage and never in any request body, URL or server log.
 
+### J8. WhatsApp check
+Tested through `handle_incoming` with a fake WhatsApp client, fake transcriber and fake synthesizer unless noted. "Sent" means a call on the WhatsApp client, always addressed to the sender's number.
+- AC-79 [M2] Given a voice note and a transcriber returning a scam phrase, When it is handled, Then the first message sent is a text equal to `format_reply(check(heard), heard, notice)`, and no audio is sent before it.
+- AC-80 [M2] Given a verdict of any level, When `format_reply` builds the text, Then it contains, in order, the circle symbol and the bold (`*...*`) level word, `headline_ta`, the S-WA-HEARD line with the heard text, one bullet per entry in `signs`, every `advice_ta` line numbered, S-WA-1930, the link `https://cybercrime.gov.in`, S-WA-FORWARD and S-WA-PRIVACY.
+- AC-81 [M2] Given heard text over 300 characters or a long verdict, When `format_reply` runs, Then the heard line is cut to 300 characters and the whole text is under `whatsapp_reply_max_chars`.
+- AC-82 [M2] Given the text verdict has been sent, When the audio step runs, Then `synthesize(verdict.spoken_ta)` is called, the result is uploaded with mime `audio/mpeg`, and `send_audio` is called with the returned media id.
+- AC-83 [M2] Given a typed or forwarded text message, When it is handled, Then no media is downloaded, the text is trimmed and cut to `max_text_chars`, and the same text reply and audio are sent as for a voice note heard as that text.
+- AC-84 [M2] Given a transcriber returning empty or whitespace-only text, When a voice note is handled, Then exactly one message is sent, S-WA-CANT-HEAR, and no verdict or audio is sent.
+- AC-85 [M2] Given a transcriber that raises or exceeds `stt_timeout_s`, When a voice note is handled, Then exactly one message is sent, S-WA-VOICE-DOWN, and no verdict or audio is sent.
+- AC-86 [M2] Given a voice note whose download fails or exceeds `whatsapp_max_audio_bytes`, When it is handled, Then the transcriber is not called and exactly one message is sent, S-WA-VOICE-DOWN.
+- AC-87 [M2] Given S-WA-VOICE-DOWN, When its constant is read, Then it asks for a voice note under 30 seconds and offers typing or forwarding as the alternative.
+- AC-88 [M2] Given an image, sticker, document, location or any other non-audio, non-text message, When it is handled, Then exactly one message is sent, S-WA-UNSUPPORTED, and nothing is downloaded or checked.
+- AC-89 [M2] Given a typed or heard input of 1 or 2 whitespace-separated words, When it is handled, Then the text reply contains S-WA-MORE-DETAIL and still contains the full verdict.
+- AC-90 [M2] Given a synthesizer that raises or exceeds `tts_timeout_s`, or an upload or `send_audio` that raises, When a message is handled, Then the text verdict has already been sent, nothing further is sent, and no exception leaves `handle_incoming`.
+- AC-91 [M2] Given no `SARVAM_API_KEY`, When a text message is handled, Then the text verdict is sent and the synthesizer, upload and `send_audio` are not called.
+- AC-92 [M2] Given no `SARVAM_API_KEY`, When a voice note is handled, Then exactly one message is sent, S-WA-VOICE-DOWN.
+- AC-93 [M2] Given any `WhatsAppError` or unexpected exception during handling, When `handle_incoming` runs, Then it returns normally and logs only the exception class name.
+- AC-94 [M2] Given a reply of every level and every S-WA constant, When their text is searched, Then none contains "safe" (any case), "பாதுகாப்பானது", "paadhugaappu" or a green symbol, and Danger uses a red circle, Suspicious an amber circle and Not sure a grey circle.
+- AC-95 [M2] Given the owner's Sarvam and Meta test settings and a real Tamil voice note from a registered test phone, When it is sent to the contact, Then the Tamil text verdict arrives first and a playable Tamil audio reply follows.
+
+### WhatsApp webhook
+Tested through the FastAPI test client with the WhatsApp client and handler replaced by fakes.
+- AC-96 [M1] Given WhatsApp is not configured, When `GET` or `POST /api/whatsapp/webhook` is called, Then the response is 404, nothing is handled, and `GET /api/config` still returns only `{"voice_enabled": ...}`.
+- AC-97 [M1] Given WhatsApp is configured, When `GET /api/whatsapp/webhook` has `hub.mode=subscribe` and `hub.verify_token` equal to the configured token, Then the response is 200 with `hub.challenge` as `text/plain`.
+- AC-98 [M1] Given WhatsApp is configured, When the verify call has a wrong or missing token or another mode, Then the response is 403.
+- AC-99 [M1] Given WhatsApp is configured, When a `POST` has no `X-Hub-Signature-256` header or one that is not `sha256=` plus the HMAC-SHA256 of the raw body under the app secret, Then the response is 403 and no message is scheduled or sent.
+- AC-100 [M1] Given a correctly signed `POST` with one message, When it is received, Then the response is 200 `{"status": "ok"}` and the message is scheduled for background handling, not handled before the response.
+- AC-101 [M1] Given a signed body with only status updates or malformed parts, When it is received, Then the response is 200 and nothing is scheduled or raised.
+- AC-102 [M1] Given the same message id delivered twice, in one body or in separate signed requests, When both are received, Then the message is handled once and both responses are 200.
+- AC-103 [M1] Given more than 1,000 distinct message ids received, When the de-duplication set is inspected, Then it holds at most 1,000 entries, all SHA-256 hashes, and no raw id, number or content.
+- AC-104 [M1] Given a signed `POST` body larger than `max_body_bytes`, When it is received, Then the response is 413.
+
+### WhatsApp privacy
+- AC-105 [M2] Given log capture at DEBUG while voice-note, text and unsupported messages are handled, When the records are searched, Then none contains the sender's number, the message id, the media id, the message text, the transcript or audio bytes, and each message logs one `cyber_thambi` line with `channel=whatsapp`.
+- AC-106 [M2] Given messages have been handled, When the server's files and in-memory state are inspected, Then no number, text, transcript or audio is stored; only hashed message ids remain.
+- AC-107 [M2] Given a Graph API call that fails, When the `WhatsAppError` is inspected, Then it carries a short code and never the response body or the sender's number.
+
 ## 4. Non-goals
 
 We will never:
-- give a "safe" or green verdict;
-- store audio, transcripts or the family number on the server;
+- give a "safe" or green verdict, on any channel;
+- store audio, transcripts, phone numbers or the family number on the server;
 - read phone numbers or UPI IDs from speech and present them as facts;
 - listen to live calls;
-- use WhatsApp, SMS or any automatic family alert;
+- send SMS or any automatic family alert;
 - add a login;
 - put an LLM in the verdict path (the verdict comes from deterministic rules).
+
+On WhatsApp we will not:
+- keep a family number; the person forwards the reply to family ([ADR-0015](DECISIONS.md#adr-0015-no-family-number-on-the-whatsapp-channel-ask-the-user-to-forward-the-reply));
+- send any message the bot starts; it only replies to a message it received;
+- join or answer group chats;
+- use WhatsApp message templates, interactive buttons or lists.
 
 Also out of scope for this build: no deployment, no live link, no user accounts or login, no work beyond M2.
 
@@ -206,3 +271,9 @@ Also out of scope for this build: no deployment, no live link, no user accounts 
 - Doing text-to-speech inside `POST /api/check` may delay the text verdict on the voice path. Assumption: if it does, the response returns `audio_base64: null` and the frontend calls `POST /api/speak`; the API contract stays the same.
 - Sarvam acceptance of browser WebM/Opus audio, the exact request fields and Tamil accuracy for older voices are unconfirmed until the first live test in M2. If older-voice accuracy is poor, the flow stays and relies on editing "What I heard".
 - With voice enabled, typed checks also return spoken audio (AC-17 applies to both paths).
+- "Too long" for a voice note has no measured duration: we do not decode audio. Assumption: a note is too long when it exceeds `whatsapp_max_audio_bytes` or Sarvam rejects it (its synchronous speech-to-text may refuse clips over about 30 s); both give S-WA-VOICE-DOWN (AC-85, AC-86).
+- A failed voice-note download could be read as "send nothing". Assumption: it sends S-WA-VOICE-DOWN so the person is never left without a reply (AC-86).
+- The S-WA-MORE-DETAIL wording was not given. Assumption: the same meaning as S-MORE-DETAIL.
+- The audio reply is an MP3 audio message, not a native WhatsApp voice note; whether older users notice or mind the difference is unknown until the real-user test.
+- Many J8 criteria tagged [M2] can also run with fakes; they are tagged [M2] because the WhatsApp channel ships in M2, while the webhook criteria guard the keyless build in M1.
+- Meta's temporary access token expires after about 24 hours, and replies are allowed only within 24 hours of the person's message. Assumption: acceptable for the prototype; production pricing and Meta's terms for AI providers stay open.
