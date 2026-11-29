@@ -109,6 +109,10 @@ def parse_messages(payload: dict[str, Any]) -> list[Incoming]:
     return messages
 
 
+# Characters WhatsApp treats as bold, italic, strike-through or monospace markers.
+_WHATSAPP_FORMAT_STRIP = str.maketrans("", "", "*_~`")
+
+
 def format_reply(
     verdict: scam_rules.Verdict,
     heard: str,
@@ -118,7 +122,8 @@ def format_reply(
     """Format a verdict into a Tamil WhatsApp text message within max_chars."""
     icon = texts_ta.WA_LEVEL_ICONS[verdict.level]
     label = texts_ta.WA_LEVEL_LABELS[verdict.level]
-    heard_excerpt = " ".join(heard.strip().split())[:_MAX_HEARD_EXCERPT_CHARS]
+    plain_heard = heard.translate(_WHATSAPP_FORMAT_STRIP)
+    heard_excerpt = " ".join(plain_heard.strip().split())[:_MAX_HEARD_EXCERPT_CHARS]
 
     def build(excerpt: str) -> str:
         sections: list[str] = [

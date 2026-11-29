@@ -41,3 +41,15 @@ def test_load_settings_reads_whatsapp_env_vars(monkeypatch: pytest.MonkeyPatch) 
     assert loaded.whatsapp_app_secret == "app-sec"
     assert loaded.whatsapp_graph_version == "v24.0"
     assert loaded.whatsapp_enabled is True
+
+
+def test_public_host_suffixes_default_and_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "load_dotenv", lambda: False)
+    monkeypatch.delenv("PUBLIC_HOST_SUFFIXES", raising=False)
+    assert config.load_settings().public_host_suffixes == ("trycloudflare.com",)
+
+    monkeypatch.setenv("PUBLIC_HOST_SUFFIXES", " Example.org , ,ngrok.app ")
+    assert config.load_settings().public_host_suffixes == ("example.org", "ngrok.app")
+
+    monkeypatch.setenv("PUBLIC_HOST_SUFFIXES", "  ")
+    assert config.load_settings().public_host_suffixes == ("trycloudflare.com",)

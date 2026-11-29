@@ -10,6 +10,7 @@ DEFAULT_TTS_MODEL = "bulbul:v2"  # unverified — confirmed in the Sarvam spike
 DEFAULT_TTS_SPEAKER = "anushka"  # unverified — confirmed in the Sarvam spike
 DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_WHATSAPP_GRAPH_VERSION = "v23.0"
+DEFAULT_PUBLIC_HOST_SUFFIXES = ("trycloudflare.com",)
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ class Settings:
     whatsapp_timeout_s: float = 10.0
     whatsapp_max_audio_bytes: int = 5_000_000
     whatsapp_reply_max_chars: int = 4000
+    public_host_suffixes: tuple[str, ...] = DEFAULT_PUBLIC_HOST_SUFFIXES
 
     @property
     def voice_enabled(self) -> bool:
@@ -62,6 +64,12 @@ def _env_or_default(name: str, default: str) -> str:
     return value or default
 
 
+def _public_host_suffixes() -> tuple[str, ...]:
+    raw = os.environ.get("PUBLIC_HOST_SUFFIXES", "")
+    suffixes = tuple(part.strip().lower() for part in raw.split(",") if part.strip())
+    return suffixes or DEFAULT_PUBLIC_HOST_SUFFIXES
+
+
 def load_settings() -> Settings:
     """Load environment variables (if `.env` exists) into a frozen Settings instance."""
     load_dotenv()
@@ -78,6 +86,7 @@ def load_settings() -> Settings:
         whatsapp_graph_version=_env_or_default(
             "WHATSAPP_GRAPH_VERSION", DEFAULT_WHATSAPP_GRAPH_VERSION
         ),
+        public_host_suffixes=_public_host_suffixes(),
     )
 
 

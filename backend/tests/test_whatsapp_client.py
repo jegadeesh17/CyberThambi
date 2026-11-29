@@ -50,7 +50,7 @@ def test_download_media_rejects_audio_exceeding_max_bytes() -> None:
         if str(request.url).endswith("/media-big"):
             return httpx.Response(
                 200,
-                json={"url": "https://cdn.example/big", "mime_type": "audio/ogg"},
+                json={"url": "https://lookaside.fbsbx.com/big", "mime_type": "audio/ogg"},
             )
         return httpx.Response(200, content=b"x" * 100)
 
@@ -64,6 +64,84 @@ def test_download_media_rejects_audio_exceeding_max_bytes() -> None:
     with pytest.raises(whatsapp_client.WhatsAppError) as exc_info:
         asyncio.run(run())
     assert "too_large" in str(exc_info.value)
+
+
+def test_download_media_stops_streaming_once_cap_is_exceeded() -> None:
+    chunks_sent = 0
+
+    async def body():  # noqa: ANN202
+        nonlocal chunks_sent
+        for _ in range(100):
+            chunks_sent += 1
+            yield b"x" * 20
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url).endswith("/media-stream"):
+            return httpx.Response(
+                200,
+                json={"url": "https://lookaside.fbsbx.com/s", "mime_type": "audio/ogg"},
+            )
+        return httpx.Response(200, content=body())
+
+    async def run() -> tuple[bytes, str]:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = whatsapp_client.MetaWhatsAppClient(
+                "wa-token", "phone-1", "v23.0", http, max_audio_bytes=50
+            )
+            return await client.download_media("media-stream")
+
+    with pytest.raises(whatsapp_client.WhatsAppError) as exc_info:
+        asyncio.run(run())
+    assert "too_large" in str(exc_info.value)
+    assert chunks_sent < 100
+
+
+@pytest.mark.parametrize(
+    "media_url",
+    [
+        "https://evil.example/audio",
+        "http://lookaside.fbsbx.com/audio",
+        "https://fbsbx.com.evil.example/audio",
+        "https://notfbsbx.com/audio",
+        "https://user@lookaside.fbsbx.com/audio",
+        "https://lookaside.fbsbx.com:8443/audio",
+        "file:///etc/passwd",
+    ],
+)
+def test_download_media_rejects_unlisted_host_without_sending_token(media_url: str) -> None:
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        if str(request.url) == "https://graph.facebook.com/v23.0/media-bad":
+            return httpx.Response(200, json={"url": media_url, "mime_type": "audio/ogg"})
+        raise AssertionError(f"Unexpected request to {request.url}")
+
+    async def run() -> tuple[bytes, str]:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = whatsapp_client.MetaWhatsAppClient("wa-token", "phone-1", "v23.0", http)
+            return await client.download_media("media-bad")
+
+    with pytest.raises(whatsapp_client.WhatsAppError) as exc_info:
+        asyncio.run(run())
+    assert str(exc_info.value) == "wa_media_bad_host"
+    assert requested == ["https://graph.facebook.com/v23.0/media-bad"]
+
+
+def test_download_media_accepts_facebook_com_subdomain() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url).endswith("/media-ok"):
+            return httpx.Response(
+                200, json={"url": "https://cdn.facebook.com/a", "mime_type": "audio/ogg"}
+            )
+        return httpx.Response(200, content=b"abc")
+
+    async def run() -> tuple[bytes, str]:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            client = whatsapp_client.MetaWhatsAppClient("wa-token", "phone-1", "v23.0", http)
+            return await client.download_media("media-ok")
+
+    assert asyncio.run(run()) == (b"abc", "audio/ogg")
 
 
 def test_upload_media_posts_multipart_and_returns_id() -> None:

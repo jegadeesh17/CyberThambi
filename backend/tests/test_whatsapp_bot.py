@@ -110,6 +110,17 @@ def test_format_reply_all_levels_contain_no_safe_words_and_fit_limit(sample_text
         assert word not in folded
 
 
+def test_format_reply_strips_whatsapp_formatting_from_heard_excerpt() -> None:
+    verdict = scam_rules.check("Digital arrest warrant CBI")
+    reply = whatsapp_bot.format_reply(
+        verdict, "*pay now* _urgent_ ~old~ `code` OTP", None
+    )
+    heard_line = next(
+        line for line in reply.splitlines() if line.startswith(texts_ta.WA_HEARD_PREFIX)
+    )
+    assert heard_line == f"{texts_ta.WA_HEARD_PREFIX} pay now urgent old code OTP"
+
+
 def test_handle_incoming_voice_note_order_transcribe_then_text_then_audio() -> None:
     settings = Settings(sarvam_api_key="live-key")
     transcriber = FakeTranscriber("Bank KYC blocked share OTP now")

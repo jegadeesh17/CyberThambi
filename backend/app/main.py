@@ -246,6 +246,46 @@ class BodyCapMiddleware:
 WEBHOOK_PATH = "/api/whatsapp/webhook"
 
 
+class PublicHostGuardMiddleware:
+    """Serves only the WhatsApp webhook when a request arrives through a public tunnel host."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    @staticmethod
+    def _host(scope: dict[str, Any]) -> str:
+        for raw_name, raw_value in scope.get("headers", []):
+            if raw_name.lower() == b"host":
+                host = raw_value.decode("latin-1").strip().lower()
+                if not host.startswith("[") and ":" in host:
+                    host = host.rsplit(":", 1)[0]
+                return host
+        return ""
+
+    async def __call__(
+        self,
+        scope: dict[str, Any],
+        receive: Callable[[], Awaitable[dict[str, Any]]],
+        send: Callable[[dict[str, Any]], Awaitable[None]],
+    ) -> None:
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+
+        provider = app.dependency_overrides.get(get_settings, get_settings)
+        suffixes = tuple(provider().public_host_suffixes)
+        host = self._host(scope)
+        is_public = bool(host) and any(host.endswith(suffix.lower()) for suffix in suffixes)
+        if is_public and not str(scope.get("path", "")).startswith(WEBHOOK_PATH):
+            if scope["type"] == "http":
+                response = JSONResponse(status_code=404, content={"error": "not_found"})
+                await response(scope, receive, send)
+            else:
+                await send({"type": "websocket.close", "code": 1008})
+            return
+        await self.app(scope, receive, send)
+
+
 class _WebhookAccessLogFilter(logging.Filter):
     """Drops uvicorn access records for the webhook path, whose query holds the verify token."""
 
@@ -280,9 +320,11 @@ async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Cyber Thambi", lifespan=lifespan)
 
-# Added in reverse order so CatchAllMiddleware is outermost around BodyCapMiddleware.
+# Added in reverse order: the host guard is outermost, then CatchAllMiddleware,
+# then BodyCapMiddleware.
 app.add_middleware(BodyCapMiddleware)
 app.add_middleware(CatchAllMiddleware)
+app.add_middleware(PublicHostGuardMiddleware)
 
 
 @app.exception_handler(RequestValidationError)

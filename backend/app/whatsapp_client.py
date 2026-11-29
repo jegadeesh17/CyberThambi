@@ -1,6 +1,7 @@
 """WhatsApp Cloud API seam and Meta Graph API adapter (ADR-0014)."""
 
 from typing import Annotated, Any, Protocol
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import Depends
@@ -9,6 +10,20 @@ from app.config import Settings, get_settings
 from app.speech import get_http_client
 
 GRAPH_API_BASE = "https://graph.facebook.com"
+MEDIA_HOST_SUFFIXES = (".fbsbx.com", ".facebook.com")
+
+
+def _is_allowed_media_url(url: str) -> bool:
+    """Return True only for https URLs on Meta's media hosts (the bearer token goes there)."""
+    try:
+        parsed = urlparse(url.strip())
+        port = parsed.port
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or parsed.username or port not in (None, 443):
+        return False
+    return host == "lookaside.fbsbx.com" or host.endswith(MEDIA_HOST_SUFFIXES)
 
 
 class WhatsAppClient(Protocol):
@@ -92,10 +107,29 @@ class MetaWhatsAppClient:
         ):
             raise WhatsAppError("wa_media_meta_missing_fields")
 
-        media_resp = await self._request("GET", media_url, "media_download")
-        if len(media_resp.content) > self._max_audio_bytes:
-            raise WhatsAppError("wa_media_too_large")
-        return media_resp.content, mime_type.strip()
+        if not _is_allowed_media_url(media_url):
+            raise WhatsAppError("wa_media_bad_host")
+
+        content = await self._stream_media(media_url.strip())
+        return content, mime_type.strip()
+
+    async def _stream_media(self, url: str) -> bytes:
+        chunks: list[bytes] = []
+        total = 0
+        try:
+            async with self._client.stream(
+                "GET", url, headers=self._auth_headers(), timeout=self._timeout_s
+            ) as response:
+                if not (200 <= response.status_code < 300):
+                    raise WhatsAppError(f"wa_media_download_http_{response.status_code}")
+                async for chunk in response.aiter_bytes():
+                    total += len(chunk)
+                    if total > self._max_audio_bytes:
+                        raise WhatsAppError("wa_media_too_large")
+                    chunks.append(chunk)
+        except httpx.HTTPError as exc:
+            raise WhatsAppError("wa_media_download_transport_error") from exc
+        return b"".join(chunks)
 
     async def upload_media(self, data: bytes, mime: str) -> str:
         resp = await self._request(
