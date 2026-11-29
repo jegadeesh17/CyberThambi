@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import logging
 
 from app import main, texts_ta
 from app.config import Settings, get_settings
@@ -195,3 +196,59 @@ def test_seen_message_ids_evicts_oldest_after_max_size() -> None:
     # id-1 was evicted when id-3 was added, while id-2 remains deduplicated.
     assert seen.add_if_new("id-2") is False
     assert seen.add_if_new("id-1") is True
+
+
+def test_whatsapp_verify_non_ascii_token_returns_403(client: TestClient) -> None:
+    main.app.dependency_overrides[get_settings] = lambda: _wa_settings(sarvam_api_key="")
+    resp = client.get(
+        "/api/whatsapp/webhook",
+        params={
+            "hub.mode": "subscribe",
+            "hub.verify_token": "verify-secrét-த",
+            "hub.challenge": "challenge-999",
+        },
+    )
+    assert resp.status_code == 403
+
+
+def test_whatsapp_post_non_ascii_signature_returns_403_with_no_calls(
+    client: TestClient,
+) -> None:
+    wa = FakeWhatsAppClient()
+    main.app.dependency_overrides[get_settings] = _wa_settings
+    main.app.dependency_overrides[get_whatsapp_client] = lambda: wa
+
+    body = _text_payload("wamid.400", "OTP sollunga")
+    resp = client.post(
+        "/api/whatsapp/webhook",
+        content=body,
+        headers={"X-Hub-Signature-256": "sha256=éé".encode()},
+    )
+    assert resp.status_code == 403
+    assert wa.calls == []
+
+
+def test_webhook_access_log_filter_drops_only_webhook_paths() -> None:
+    log_filter = main._WebhookAccessLogFilter()
+
+    def record(path: str) -> logging.LogRecord:
+        return logging.LogRecord(
+            "uvicorn.access",
+            logging.INFO,
+            __file__,
+            0,
+            '%s - "%s %s HTTP/%s" %d',
+            ("127.0.0.1:1234", "GET", path, "1.1", 200),
+            None,
+        )
+
+    webhook = "/api/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=verify-secret"
+    assert log_filter.filter(record(webhook)) is False
+    assert log_filter.filter(record("/api/whatsapp/webhook")) is False
+    assert log_filter.filter(record("/api/check")) is True
+    assert log_filter.filter(logging.makeLogRecord({"msg": "plain", "args": None})) is True
+
+
+def test_lifespan_installs_webhook_filter_on_uvicorn_access_logger(client: TestClient) -> None:
+    filters = logging.getLogger("uvicorn.access").filters
+    assert sum(isinstance(f, main._WebhookAccessLogFilter) for f in filters) == 1

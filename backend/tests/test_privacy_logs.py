@@ -1,8 +1,10 @@
+import asyncio
 import base64
 import logging
 
+import httpx
 import pytest
-from app import main, scam_rules
+from app import main, scam_rules, whatsapp_client
 from app.config import Settings, get_settings
 from app.speech import get_synthesizer, get_transcriber
 from fakes import FakeSynthesizer, FakeTranscriber
@@ -64,3 +66,44 @@ def test_privacy_logs_never_contain_user_text_or_audio(
     )
     for item in forbidden:
         assert item not in all_logs
+
+
+def test_privacy_logs_whatsapp_client_never_logs_media_id_recipient_or_body(
+    client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The real Graph API client must not leak URLs, numbers or text through httpx logs."""
+    media_id = "MEDIA_ID_MARKER_5566778899"
+    signed_part = "SIGNED_MEDIA_URL_MARKER_abc123"
+    recipient = "919876500123"
+    body_text = "BODY_TEXT_MARKER_OTP_KYC"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url.endswith(f"/{media_id}"):
+            return httpx.Response(
+                200,
+                json={
+                    "url": f"https://lookaside.fbsbx.com/attachments/?sig={signed_part}",
+                    "mime_type": "audio/ogg",
+                },
+            )
+        if signed_part in url:
+            return httpx.Response(200, content=b"OggS-bytes")
+        return httpx.Response(200, json={"messages": [{"id": "wamid.out"}]})
+
+    async def run() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            wa = whatsapp_client.MetaWhatsAppClient("wa-token", "phone-1", "v23.0", http)
+            await wa.download_media(media_id)
+            await wa.send_text(recipient, body_text)
+
+    # The app lifespan (started by the `client` fixture) has already applied its logging setup.
+    caplog.set_level(logging.DEBUG)
+    asyncio.run(run())
+
+    messages = [record.getMessage() for record in caplog.records]
+    all_logs = "\n".join(messages)
+    for item in (media_id, signed_part, recipient, body_text, "wa-token"):
+        assert item not in all_logs
+    assert not [r for r in caplog.records if r.name in {"httpx", "httpcore"} and r.levelno < 30]

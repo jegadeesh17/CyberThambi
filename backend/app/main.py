@@ -243,11 +243,35 @@ class BodyCapMiddleware:
             await response(scope, receive, send)
 
 
+WEBHOOK_PATH = "/api/whatsapp/webhook"
+
+
+class _WebhookAccessLogFilter(logging.Filter):
+    """Drops uvicorn access records for the webhook path, whose query holds the verify token."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            return not args[2].startswith(WEBHOOK_PATH)
+        return True
+
+
+def configure_logging(level_name: str) -> None:
+    """Set the log level and keep request URLs and secrets out of library logs."""
+    logging.basicConfig(level=getattr(logging, level_name, logging.INFO))
+    # httpx logs full request URLs at INFO (media ids, signed media URLs, provider URLs).
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    access_logger = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, _WebhookAccessLogFilter) for f in access_logger.filters):
+        access_logger.addFilter(_WebhookAccessLogFilter())
+
+
 @asynccontextmanager
 async def lifespan(fastapi_app: FastAPI) -> AsyncIterator[None]:
     """Manage shared HTTP client lifecycle without storing any user data."""
     settings = load_settings()
-    logging.basicConfig(level=getattr(logging, settings.log_level, logging.INFO))
+    configure_logging(settings.log_level)
     fastapi_app.state.seen_wa_ids = _SeenMessageIds()
     async with httpx.AsyncClient() as client:
         fastapi_app.state.http_client = client
@@ -509,10 +533,10 @@ def _verify_whatsapp_signature(raw_body: bytes, header_sig: str, app_secret: str
     expected = "sha256=" + hmac.new(
         app_secret.encode("utf-8"), raw_body, hashlib.sha256
     ).hexdigest()
-    return hmac.compare_digest(header_sig, expected)
+    return hmac.compare_digest(header_sig.encode("utf-8"), expected.encode("utf-8"))
 
 
-@app.get("/api/whatsapp/webhook")
+@app.get(WEBHOOK_PATH)
 async def verify_whatsapp_webhook(
     settings: Annotated[Settings, Depends(get_settings)],
     hub_mode: Annotated[str, Query(alias="hub.mode")] = "",
@@ -523,13 +547,13 @@ async def verify_whatsapp_webhook(
     if not settings.whatsapp_enabled:
         return Response(status_code=404)
     if hub_mode == "subscribe" and hmac.compare_digest(
-        hub_verify_token, settings.whatsapp_verify_token
+        hub_verify_token.encode("utf-8"), settings.whatsapp_verify_token.encode("utf-8")
     ):
         return PlainTextResponse(content=hub_challenge, status_code=200)
     return Response(status_code=403)
 
 
-@app.post("/api/whatsapp/webhook")
+@app.post(WEBHOOK_PATH)
 async def receive_whatsapp_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
