@@ -20,7 +20,9 @@ def test_health_and_config_keyless_and_keyed(client: TestClient) -> None:
 def test_check_text_voice_on_tts_succeeds(client: TestClient) -> None:
     wav_bytes = b"RIFFdemoWAVE"
     synth = FakeSynthesizer(wav_bytes)
-    main.app.dependency_overrides[get_settings] = lambda: Settings(sarvam_api_key="test-key")
+    main.app.dependency_overrides[get_settings] = lambda: Settings(
+        sarvam_api_key="test-key", inline_tts=True
+    )
     main.app.dependency_overrides[get_synthesizer] = lambda: synth
 
     resp = client.post(
@@ -67,7 +69,9 @@ def test_check_text_inline_tts_false_skips_synthesis(client: TestClient) -> None
 
 def test_check_text_one_or_two_words_returns_more_detail(client: TestClient) -> None:
     wav_bytes = b"WAV"
-    main.app.dependency_overrides[get_settings] = lambda: Settings(sarvam_api_key="test-key")
+    main.app.dependency_overrides[get_settings] = lambda: Settings(
+        sarvam_api_key="test-key", inline_tts=True
+    )
     main.app.dependency_overrides[get_synthesizer] = lambda: FakeSynthesizer(wav_bytes)
 
     resp = client.post("/api/check", data={"text": "OTP kettaanga"})
@@ -80,7 +84,9 @@ def test_check_text_one_or_two_words_returns_more_detail(client: TestClient) -> 
 
 
 def test_check_text_tts_failure_returns_voice_down_with_verdict(client: TestClient) -> None:
-    main.app.dependency_overrides[get_settings] = lambda: Settings(sarvam_api_key="test-key")
+    main.app.dependency_overrides[get_settings] = lambda: Settings(
+        sarvam_api_key="test-key", inline_tts=True
+    )
     main.app.dependency_overrides[get_synthesizer] = lambda: FakeSynthesizer(
         SpeechError("tts failed")
     )
@@ -95,7 +101,7 @@ def test_check_text_tts_failure_returns_voice_down_with_verdict(client: TestClie
 
 def test_check_text_tts_timeout_returns_voice_down(client: TestClient) -> None:
     main.app.dependency_overrides[get_settings] = lambda: Settings(
-        sarvam_api_key="test-key", tts_timeout_s=0.05
+        sarvam_api_key="test-key", tts_timeout_s=0.05, inline_tts=True
     )
     main.app.dependency_overrides[get_synthesizer] = lambda: FakeSynthesizer(b"WAV", delay_s=0.2)
 
@@ -186,7 +192,9 @@ def test_check_audio_empty_transcript_returns_cant_hear(client: TestClient) -> N
 def test_check_audio_transcript_heard_and_trimmed_to_limit(client: TestClient) -> None:
     long_transcript = "  Bank OTP urgent " + ("x" * 2500)
     wav_bytes = b"RIFFvoice"
-    main.app.dependency_overrides[get_settings] = lambda: Settings(sarvam_api_key="test-key")
+    main.app.dependency_overrides[get_settings] = lambda: Settings(
+        sarvam_api_key="test-key", inline_tts=True
+    )
     main.app.dependency_overrides[get_transcriber] = lambda: FakeTranscriber(long_transcript)
     main.app.dependency_overrides[get_synthesizer] = lambda: FakeSynthesizer(wav_bytes)
 

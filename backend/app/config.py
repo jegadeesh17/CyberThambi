@@ -5,9 +5,9 @@ from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
-DEFAULT_STT_MODEL = "saarika:v2.5"  # unverified — confirmed in the Sarvam spike
-DEFAULT_TTS_MODEL = "bulbul:v2"  # unverified — confirmed in the Sarvam spike
-DEFAULT_TTS_SPEAKER = "anushka"  # unverified — confirmed in the Sarvam spike
+DEFAULT_STT_MODEL = "saarika:v2.5"  # verified against the live Sarvam API on 2026-11-30
+DEFAULT_TTS_MODEL = "bulbul:v3"  # verified against the live Sarvam API on 2026-11-30
+DEFAULT_TTS_SPEAKER = "kavitha"  # verified against the live Sarvam API on 2026-11-30
 DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_WHATSAPP_GRAPH_VERSION = "v23.0"
 DEFAULT_PUBLIC_HOST_SUFFIXES = ("trycloudflare.com",)
@@ -29,8 +29,8 @@ class Settings:
     whatsapp_graph_version: str = DEFAULT_WHATSAPP_GRAPH_VERSION
 
     stt_timeout_s: float = 8.0
-    tts_timeout_s: float = 6.0
-    inline_tts: bool = True
+    tts_timeout_s: float = 60.0
+    inline_tts: bool = False
     max_text_chars: int = 2000
     max_audio_bytes: int = 1_000_000
     max_body_bytes: int = 1_048_576

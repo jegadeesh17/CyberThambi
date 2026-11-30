@@ -12,6 +12,8 @@ from app.config import Settings, get_settings
 SARVAM_STT_URL = "https://api.sarvam.ai/speech-to-text"
 SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
 TAMIL_LANGUAGE_CODE = "ta-IN"
+# Must not be shorter than Settings.tts_timeout_s, or the HTTP call is cut off first.
+TTS_HTTP_TIMEOUT_S = 60.0
 
 _MIME_FILENAMES: dict[str, str] = {
     "audio/ogg": "audio.ogg",
@@ -115,7 +117,7 @@ class SarvamSynthesizer:
                 SARVAM_TTS_URL,
                 headers={"api-subscription-key": self._api_key},
                 json=request_json,
-                timeout=6.0,
+                timeout=TTS_HTTP_TIMEOUT_S,
             )
         except httpx.HTTPError as exc:
             raise SpeechError("tts_transport_error") from exc
