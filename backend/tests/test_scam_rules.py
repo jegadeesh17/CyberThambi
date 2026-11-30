@@ -130,3 +130,37 @@ def test_word_count_matches_whitespace_split() -> None:
     assert scam_rules.word_count("   ") == 0
     assert scam_rules.word_count("OTP kettaanga") == 2
     assert scam_rules.word_count("Bank KYC OTP urgent") == 4
+
+
+def test_colloquial_money_word_in_tamil_script_with_police_pretext_is_danger() -> None:
+    verdict = scam_rules.check("சிபிஐ அதிகாரி பேசுறேன், உங்க கேஸ் முடிக்க காசு கொடுங்க")
+    assert verdict.level == "danger"
+    assert "ASK_PAY" in verdict.rule_ids
+    assert "PRETEXT_POLICE" in verdict.rule_ids
+
+
+def test_colloquial_money_word_in_tanglish_with_police_pretext_is_danger() -> None:
+    for text in (
+        "CBI officer pesuren, case close panna kaasu kodunga",
+        "CBI officer pesuren, case close panna kasu kodunga",
+    ):
+        verdict = scam_rules.check(text)
+        assert verdict.level == "danger"
+        assert "ASK_PAY" in verdict.rule_ids
+        assert "PRETEXT_POLICE" in verdict.rule_ids
+
+
+def test_advance_payment_request_with_police_pretext_is_danger() -> None:
+    for text in (
+        "CBI officer pesuren, advance kodutha dhan case close aagum",
+        "சிபிஐ அதிகாரி பேசுறேன், அட்வான்ஸ் கொடுத்தா தான் கேஸ் முடியும்",
+    ):
+        verdict = scam_rules.check(text)
+        assert verdict.level == "danger"
+        assert "ASK_PAY" in verdict.rule_ids
+        assert "PRETEXT_POLICE" in verdict.rule_ids
+
+
+def test_relative_mentioning_kaasu_alone_is_not_danger() -> None:
+    verdict = scam_rules.check("Anna veetuku kaasu kondu varuvaanga")
+    assert verdict.level != "danger"
