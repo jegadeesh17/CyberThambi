@@ -31,19 +31,19 @@ All commands run from the repository root with the root `.venv` activated (`sour
 - **Full** (before a commit that completes a feature):
   `python -m ruff check backend && python -m pytest -q -m "not slow" && npm --prefix frontend run lint && npm --prefix frontend run test && npm --prefix frontend run build && docker compose build`
 - **One file:** `python -m pytest -q backend/tests/test_<module>.py`, or `npm --prefix frontend run test -- src/<path>.test.tsx` (the path is relative to `frontend/`, because npm runs scripts there).
-- **Browser checks** (needs the container running): `docker compose up -d --build`, then `npm --prefix frontend run e2e`. This covers screenshots at 360 px and desktop, computed text sizes, touch targets, axe contrast and horizontal scroll. The `e2e` script and `frontend/e2e/` arrive with the browser-test suite; they are not part of the fast or full command.
+- **Browser checks** (needs the container running): `docker compose up -d --build`, then `npm --prefix frontend run e2e`. This covers screenshots at 360 px and desktop, computed text sizes, touch targets, axe contrast and horizontal scroll. The `e2e` script is not part of the fast or full command.
 
 Configuration that makes these commands work:
 
 - Root `pyproject.toml`, `[tool.pytest.ini_options]`: `testpaths = ["backend/tests"]`, `pythonpath = ["backend"]` (tests import `app.scam_rules`), `addopts = "--strict-markers"`, and `markers = ["slow: calls live Sarvam or needs a running server; excluded from the fast suite"]`.
 - Root `pyproject.toml`, `[tool.ruff]`: `target-version = "py313"`, `line-length = 100`, lint rules `E, F, I, B, UP`.
-- `frontend/package.json` scripts: `dev` = `vite`, `build` = `tsc -b && vite build`, `preview` = `vite preview`, `lint` = `oxlint src && tsc -b`, `test` = `vitest run`. The browser-test suite adds `e2e` = `playwright test` and widens `lint` to `oxlint src e2e && tsc -b`.
+- `frontend/package.json` scripts: `dev` = `vite`, `build` = `tsc -b && vite build`, `preview` = `vite preview`, `lint` = `oxlint src e2e && tsc -b`, `e2e` = `playwright test`, `test` = `vitest run`.
 - Live Sarvam tests are marked `slow` and skip when `SARVAM_API_KEY` is unset. Other tests never read the real `.env`: a `conftest.py` fixture overrides `get_settings` with explicit values.
 - Speech timeouts come from `Settings`, so timeout tests use a 0.05 s limit and a fake that sleeps 0.2 s. No test waits 8 s.
 
 ## Preview and screenshot commands
 
-Which API the screen talks to is decided in the browser (see [API client and mock adapter](#api-client-and-mock-adapter)): `?mock=1` forces the mock, `?mock=0` forces the real API, and otherwise the mock is used under Vite `--mode mock` or while `DEFAULT_TO_MOCK` is `true`. Until the frontend is connected to the running backend, `DEFAULT_TO_MOCK` is `true`, so add `?mock=0` to reach the real API; connecting them sets it to `false`.
+Which API the screen talks to is decided in the browser (see [API client and mock adapter](#api-client-and-mock-adapter)): `?mock=1` forces the mock, `?mock=0` forces the real API, and otherwise the mock is used under Vite `--mode mock` or while `DEFAULT_TO_MOCK` is `true`. `DEFAULT_TO_MOCK` is `false`, so the real API is used unless `?mock=1` is given.
 
 - **Preview (container):** `docker compose up --build`, then open http://localhost:8000.
 - **Preview (development):** `python -m uvicorn app.main:app --app-dir backend --reload --port 8000` and, in a second terminal, `npm --prefix frontend run dev`. Open http://localhost:5173; Vite proxies `/api` to `127.0.0.1:8000`, so the browser still sees one origin.
@@ -493,7 +493,7 @@ None. No database, queue or extra container.
 ## Open questions
 
 - **Tamil wording:** every Tamil string in `frontend/src/texts.ts` and `backend/app/texts_ta.py` is a draft awaiting the project owner's native review. This includes S-ERROR ("Something went wrong. Please try again."), which we added for the `error` notice because the spec's string list has no generic error string. Backend tests compare against the `texts_ta` constants, so rewording there breaks no test.
-- **AC-09 and inline audio:** with `inline_tts = True`, Check again posts text to `/api/check`, and that response already carries the new spoken audio, so `/api/speak` is called only on the fallback path. We read AC-09 as "the new verdict is spoken"; confirm.
+- **AC-09 and inline audio:** Resolved (2026-11-30): `inline_tts = False`, so spoken audio always comes from `/api/speak`. With `inline_tts = True`, Check again posts text to `/api/check`, and that response already carries the new spoken audio, so `/api/speak` is called only on the fallback path. We read AC-09 as "the new verdict is spoken"; confirm.
 - **Audio format:** we expect Sarvam text-to-speech to return base64 WAV, and the frontend plays `audio/wav`. Confirm in S1.
 - **Meta's 2026 "AI provider" terms:** we believe a rules-based, single-purpose scam checker is a business-specific bot, not the general-purpose AI assistant those terms bar, but Meta keeps discretion.
 - **Production pricing:** a production WhatsApp number is charged per message; the rates and who pays are unresolved. The test number is free.

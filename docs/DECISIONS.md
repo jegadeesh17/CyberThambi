@@ -176,13 +176,13 @@ One install command everywhere. The image carries pytest and ruff (a few megabyt
 ## ADR-0010: Spoken audio inside the check response, with a speak fallback
 
 Date: 2026-11-27
-Status: Accepted
+Status: Superseded in part (2026-11-30)
 
 ### Context
 Generating the spoken verdict inside `POST /api/check` can delay the text verdict by up to 6 seconds, on top of up to 8 seconds of speech-to-text. The spec requires the text verdict to appear first, and the API contract must not change.
 
 ### Decision
-The server synthesizes audio inside the check by default (`inline_tts = True`, 6-second budget). The frontend always renders the text first. When the response has no audio but voice is on and no voice error was reported, it fetches audio from `POST /api/speak`. If measured latency is too high (median text-to-speech above 2 seconds in the first live test), we set `inline_tts = False`, and audio then always comes through `/api/speak`.
+The server synthesizes audio inside the check by default (`inline_tts = True`, 6-second budget). The frontend always renders the text first. When the response has no audio but voice is on and no voice error was reported, it fetches audio from `POST /api/speak`. If measured latency is too high (median text-to-speech above 2 seconds in the first live test), we set `inline_tts = False`, and audio then always comes through `/api/speak`. Update 2026-11-30: the live test measured text-to-speech at 30-60 s, so `inline_tts = False`, `tts_timeout_s = 60.0`, and the spoken reply is off by default behind `SPOKEN_REPLY`.
 
 ### Alternatives considered
 Always a separate speak call (doubles round trips when the service is fast); streaming audio (complex for a prototype).
