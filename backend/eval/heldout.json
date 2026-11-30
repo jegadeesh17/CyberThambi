@@ -1,0 +1,434 @@
+[
+  {
+    "id": "S-TA-01",
+    "lang": "ta",
+    "kind": "scam",
+    "scam_type": "digital_arrest",
+    "text": "இன்னைக்கு காலைல ஒரு வீடியோ கால் வந்துச்சு, சிபிஐ ஆபீசர்னு சொன்னாங்க. என் பேர்ல போதை பொருள் பார்சல் புடிச்சிருக்காங்களாம், நான் கைது ஆகப்போறேன்னு பயமுறுத்தினாங்க. கால கட் பண்ணாம இருக்கணும்னு சொன்னாங்க.",
+    "source_note": "police advisory pattern: fake officer on video call claims a drugs parcel is in the victim's name and keeps them on the call"
+  },
+  {
+    "id": "S-TA-02",
+    "lang": "ta",
+    "kind": "scam",
+    "scam_type": "eb_power_cut",
+    "text": "கரண்ட் ஆபீஸ்ல இருந்து மெசேஜ் வந்துச்சு. பில் கட்டலன்னு இன்னைக்கு ராத்திரி கரண்ட் கட் பண்ணிடுவாங்களாம். இந்த நம்பருக்கு கூப்பிடச் சொன்னாங்க",
+    "source_note": "electricity board advisory pattern: SMS says unpaid bill means disconnection tonight and gives a mobile number to call"
+  },
+  {
+    "id": "S-TA-03",
+    "lang": "ta",
+    "kind": "scam",
+    "scam_type": "bank_kyc",
+    "text": "பேங்க்ல இருந்து பேசுறோம்னு ஒருத்தர் கூப்பிட்டார். கே ஒய் சி அப்டேட் பண்ணலன்னா கார்டு பிளாக் ஆயிடும்னு சொல்லி, போனுக்கு வந்த ஓ டி பி நம்பர சொல்லுங்கன்னு கேட்டார்.",
+    "source_note": "bank advisory pattern: caller says KYC is pending and card will be blocked, then asks for the code sent to the phone; text has speech-to-text letter spacing"
+  },
+  {
+    "id": "S-TA-04",
+    "lang": "ta",
+    "kind": "scam",
+    "scam_type": "prize_lottery",
+    "text": "எனக்கு ஒரு போன் வந்துச்சு, உங்களுக்கு இருபது லட்சம் ரூபாய் லாட்டரில பரிசு விழுந்திருக்குன்னு. பணம் வாங்க முதல்ல ஐயாயிரம் ரூபா கட்டணும்னு சொன்னாங்க.",
+    "source_note": "common lottery fraud pattern: large prize announced by phone, victim must first pay a fee"
+  },
+  {
+    "id": "S-TA-05",
+    "lang": "ta",
+    "kind": "scam",
+    "scam_type": "part_time_job",
+    "text": "வாட்ஸ்அப்ல ஒரு மெசேஜ் வந்துச்சு, வீட்ல இருந்தே பார்ட் டைம் வேலை செய்யலாம், யூடியூப் வீடியோவுக்கு லைக் போட்டா தினமும் ஆயிரம் ரூபா தருவாங்களாம். முதல்ல கொஞ்சம் பணம் போடணுமாம்",
+    "source_note": "task-scam pattern: paid for liking videos from home, then asked to deposit money to continue"
+  },
+  {
+    "id": "S-TA-06",
+    "lang": "ta",
+    "kind": "scam",
+    "scam_type": "trading",
+    "text": "ஒரு குரூப்ல சேர்த்துவிட்டாங்க, ஷேர் மார்க்கெட் ட்ரேடிங்ல பணத்த ரெட்டிப்பா ஆக்கலாம்னு சொல்றாங்க. ஆப்ல பணம் போட்டா ஒரு வாரத்துல இரட்டிப்பாகும்னு சொல்றாங்க.",
+    "source_note": "investment fraud pattern: messaging group promotes a trading app promising money doubles in a week"
+  },
+  {
+    "id": "S-TA-07",
+    "lang": "ta",
+    "kind": "scam",
+    "scam_type": "wrong_transfer",
+    "text": "ஒருத்தர் போன் பண்ணி, தெரியாம என் அக்கவுண்ட்டுக்கு பத்தாயிரம் ரூபா அனுப்பிட்டேன், திருப்பி அனுப்புங்கன்னு கேட்டார். ஆனா எனக்கு பேங்க்ல இருந்து எந்த பணமும் வரல.",
+    "source_note": "wrong-transfer refund pattern: stranger claims a mistaken payment and asks for it back though nothing arrived"
+  },
+  {
+    "id": "S-TA-08",
+    "lang": "ta",
+    "kind": "scam",
+    "scam_type": "challan_apk",
+    "text": "போலீஸ் ட்ராபிக் அபரதம் இருக்குன்னு மெசேஜ் வந்துச்சு. கூட ஒரு ஆப் லிங்க் இருந்துச்சு, அத இன்ஸ்டால் பண்ணி அபரதம் கட்டச் சொல்றாங்க",
+    "source_note": "fake e-challan pattern: SMS with a link to install an app to pay a traffic fine; text has spelling slips from speech-to-text"
+  },
+  {
+    "id": "S-TA-09",
+    "lang": "ta",
+    "kind": "scam",
+    "scam_type": "recovery_helpdesk",
+    "text": "இழந்த பணத்த திரும்ப வாங்கி தருவோம்னு ஒரு ஆபீஸ்ல இருந்து கூப்பிட்டாங்க. சைபர் கிரைம் உதவி மையம்னு சொல்றாங்க. ஆனா முன்னாடி கொஞ்சம் கட்டணம் கட்டணும்னு கேக்குறாங்க.",
+    "source_note": "recovery fraud pattern: fake helpdesk promises to get lost money back for an upfront fee"
+  },
+  {
+    "id": "S-TA-10",
+    "lang": "ta",
+    "kind": "scam",
+    "scam_type": "voice_clone",
+    "text": "என் பேரன் குரல் மாதிரியே ஒருத்தர் பேசினார். அப்பாத்தா, விபத்து ஆயிடுச்சு, உடனே காசு அனுப்புங்க, அம்மா அப்பாகிட்ட சொல்லாதீங்கன்னு அழுதார்",
+    "source_note": "family-emergency pattern: cloned or imitated voice of a grandchild asks for urgent money and secrecy"
+  },
+  {
+    "id": "S-TA-11",
+    "lang": "ta",
+    "kind": "scam",
+    "scam_type": "subsidy",
+    "text": "கேசு சிலிண்டர் மானியம் வந்திருக்குன்னு ஒருத்தர் கூப்பிட்டார். பேங்க் அக்கவுண்ட் நம்பரும் ஆதார் நம்பரும் சொன்னா பணம் போட்டுடுவோம்னு சொன்னார்",
+    "source_note": "fake subsidy pattern: caller promises a gas subsidy credit in return for bank and Aadhaar numbers; text has a speech-to-text slip"
+  },
+  {
+    "id": "S-TA-12",
+    "lang": "ta",
+    "kind": "scam",
+    "scam_type": "insurance_pension",
+    "text": "பென்ஷன் ஆபீஸ்ல இருந்துன்னு போன் வந்துச்சு. வாழ்நாள் சான்றிதழ் புதுப்பிக்கலன்னா பென்ஷன் நின்னுடும்னு சொல்லி, ஒரு லிங்க் அனுப்பி அதுல விவரம் போடச் சொன்னாங்க.",
+    "source_note": "pension life-certificate pattern: caller threatens that pension will stop and sends a link to enter details"
+  },
+  {
+    "id": "S-TG-01",
+    "lang": "tanglish",
+    "kind": "scam",
+    "scam_type": "digital_arrest",
+    "text": "paati oru video call vandhuchu CBI officer nu sonnanga. ungal peyril drugs parcel pidichirukkom, ungala arrest pannuvom nu payamuruthunanga. call a cut panna kudathu nu sonnanga",
+    "source_note": "police advisory pattern: digital arrest via video call with a fake drugs parcel"
+  },
+  {
+    "id": "S-TG-02",
+    "lang": "tanglish",
+    "kind": "scam",
+    "scam_type": "eb_power_cut",
+    "text": "EB office la irundhu message vandhuchu, bill kattala innikku raathiri current cut pannidvaanga nu. intha number ku udane phone pannunga nu sonnanga",
+    "source_note": "electricity board advisory pattern: unpaid-bill disconnection threat with a number to call"
+  },
+  {
+    "id": "S-TG-03",
+    "lang": "tanglish",
+    "kind": "scam",
+    "scam_type": "bank_kyc",
+    "text": "bank la irundhu pesuren nu oru aal phone panninaar. card block aagiduchu, k y c update pannanum, phone ku vandha six digit number ah sollunga nu kettaar",
+    "source_note": "bank advisory pattern: KYC and blocked-card pretext, then asks to read out the code received; letter spacing from speech-to-text"
+  },
+  {
+    "id": "S-TG-04",
+    "lang": "tanglish",
+    "kind": "scam",
+    "scam_type": "prize_lottery",
+    "text": "lucky draw la unga number ku pathu latcham ruba vilundhirukku nu call vandhuchu. panam vaanga mudhalla irandhayiram ruba anuppunga nu sonnanga",
+    "source_note": "common lottery fraud pattern: prize by phone, small fee first"
+  },
+  {
+    "id": "S-TG-05",
+    "lang": "tanglish",
+    "kind": "scam",
+    "scam_type": "part_time_job",
+    "text": "whatsapp la part time job offer vandhuchu. veetla irundhe velai, day ku aayiram rupai sambalam. aana mudhalla konjam panam deposit pannanum nu solraanga",
+    "source_note": "task-scam pattern: work-from-home daily pay, but a deposit is needed first"
+  },
+  {
+    "id": "S-TG-06",
+    "lang": "tanglish",
+    "kind": "scam",
+    "scam_type": "trading",
+    "text": "oru app la panam potta rendu madangu aagum nu solli nambala investment panna sollraanga. stock trading expert nu oru ponnu whatsapp la pesuchu",
+    "source_note": "investment fraud pattern: friendly stranger on messaging app pushes a trading app that doubles money"
+  },
+  {
+    "id": "S-TG-07",
+    "lang": "tanglish",
+    "kind": "scam",
+    "scam_type": "wrong_transfer",
+    "text": "oruthar phone panni thappa en account ku panam anuppitten thirumba anuppunga nu kettaar. aana en account la ethuvum varala",
+    "source_note": "wrong-transfer refund pattern: caller claims a mistaken payment and asks for money back"
+  },
+  {
+    "id": "S-TG-08",
+    "lang": "tanglish",
+    "kind": "scam",
+    "scam_type": "challan_apk",
+    "text": "traffic police fine irukku nu sms vandhuchu oru link irukku. antha a p k ah download pannittu fine katta sonnaanga",
+    "source_note": "fake e-challan pattern: link to install an app file to pay a fine; letter spacing from speech-to-text"
+  },
+  {
+    "id": "S-TG-09",
+    "lang": "tanglish",
+    "kind": "scam",
+    "scam_type": "recovery_helpdesk",
+    "text": "pona thadavai panam poiduchu, ippo oruthar phone pannittu poona panatha thirumba vaangi tharuvom nu sollraanga. munnadiye processing fee katta sollraanga",
+    "source_note": "recovery fraud pattern: earlier fraud victim is contacted by a fake helpdesk wanting a fee"
+  },
+  {
+    "id": "S-TG-10",
+    "lang": "tanglish",
+    "kind": "scam",
+    "scam_type": "voice_clone",
+    "text": "en payyan mathiri voice la oruthar pesinaar, paati accident aayiduchu udane kaasu anuppunga, appa ammaakitta sollaadheenga nu alutharu",
+    "source_note": "family-emergency pattern: imitated voice of a grandchild asks for urgent money and secrecy"
+  },
+  {
+    "id": "S-TG-11",
+    "lang": "tanglish",
+    "kind": "scam",
+    "scam_type": "subsidy",
+    "text": "gas subsidy vandhirukku nu call vandhuchu. bank account number um aadhaar number um sonna panam podrom nu sonnaanga",
+    "source_note": "fake subsidy pattern: bank and Aadhaar numbers requested to credit a gas subsidy"
+  },
+  {
+    "id": "S-TG-12",
+    "lang": "tanglish",
+    "kind": "scam",
+    "scam_type": "insurance_pension",
+    "text": "pension office la irundhu pesuren nu call. life certificate update pannalana pension niruthiduvom nu sollitu oru link anuppi vivaram podunga nu sonnaanga",
+    "source_note": "pension life-certificate pattern: threat to stop pension, link to enter details"
+  },
+  {
+    "id": "S-EN-01",
+    "lang": "en",
+    "kind": "scam",
+    "scam_type": "digital_arrest",
+    "text": "A man on a video call said he was from the CBI and that a parcel with drugs was found in my name. He said I will be arrested and must stay on the call and not tell anyone.",
+    "source_note": "police advisory pattern: digital arrest via video call with a fake drugs parcel and enforced secrecy"
+  },
+  {
+    "id": "S-EN-02",
+    "lang": "en",
+    "kind": "scam",
+    "scam_type": "eb_power_cut",
+    "text": "I got a message that electricity will be disconnected tonight because the bill is unpaid, and I should call a mobile number immediately.",
+    "source_note": "electricity board advisory pattern: unpaid-bill disconnection threat with a number to call"
+  },
+  {
+    "id": "S-EN-03",
+    "lang": "en",
+    "kind": "scam",
+    "scam_type": "bank_kyc",
+    "text": "someone from the bank rang saying my card is blocked and k y c is pending, and asked me to read out the o t p that came in my phone",
+    "source_note": "bank advisory pattern: KYC and blocked-card pretext then asks for the code; letter spacing from speech-to-text"
+  },
+  {
+    "id": "S-EN-04",
+    "lang": "en",
+    "kind": "scam",
+    "scam_type": "prize_lottery",
+    "text": "A call said I won a lottery of twenty lakhs, but first I must transfer a small processing fee to claim it.",
+    "source_note": "common lottery fraud pattern: prize by phone, fee first"
+  },
+  {
+    "id": "S-EN-05",
+    "lang": "en",
+    "kind": "scam",
+    "scam_type": "part_time_job",
+    "text": "I got a whatsapp offer for a part time work from home job, earning daily by liking videos, but I have to deposit some money first",
+    "source_note": "task-scam pattern: paid for simple tasks, then asked to deposit money"
+  },
+  {
+    "id": "S-EN-06",
+    "lang": "en",
+    "kind": "scam",
+    "scam_type": "trading",
+    "text": "A woman added me to a group saying invest in the trading app and my money will double in a week.",
+    "source_note": "investment fraud pattern: messaging group pushes a trading app promising doubled money"
+  },
+  {
+    "id": "S-EN-07",
+    "lang": "en",
+    "kind": "scam",
+    "scam_type": "wrong_transfer",
+    "text": "A stranger called saying he mistakenly sent ten thousand rupees to my account and asked me to send it back quickly, but I did not receive any money.",
+    "source_note": "wrong-transfer refund pattern: stranger claims a mistaken payment and asks for it back"
+  },
+  {
+    "id": "S-EN-08",
+    "lang": "en",
+    "kind": "scam",
+    "scam_type": "challan_apk",
+    "text": "message said i have a pending traffic chalan and to download an a p k from the link to pay the fine",
+    "source_note": "fake e-challan pattern: link to install an app file to pay a fine; spelling and spacing slips from speech-to-text"
+  },
+  {
+    "id": "S-EN-09",
+    "lang": "en",
+    "kind": "scam",
+    "scam_type": "recovery_helpdesk",
+    "text": "A person said they are a cyber cell helpdesk who can get back the money I lost, but I must pay a registration fee first.",
+    "source_note": "recovery fraud pattern: fake helpdesk promises to recover lost money for an upfront fee"
+  },
+  {
+    "id": "S-EN-10",
+    "lang": "en",
+    "kind": "scam",
+    "scam_type": "voice_clone",
+    "text": "A call came in my grandsons voice saying he had an accident and needs money urgently and I should not tell his father.",
+    "source_note": "family-emergency pattern: imitated voice of a relative asks for urgent money and secrecy"
+  },
+  {
+    "id": "S-EN-11",
+    "lang": "en",
+    "kind": "scam",
+    "scam_type": "subsidy",
+    "text": "Someone said my gas subsidy is pending and asked for my bank account number and Aadhaar details to credit it.",
+    "source_note": "fake subsidy pattern: bank and Aadhaar details requested to credit a subsidy"
+  },
+  {
+    "id": "S-EN-12",
+    "lang": "en",
+    "kind": "scam",
+    "scam_type": "insurance_pension",
+    "text": "a call from the E P F office said my pension will stop unless i update the life certificate through a link they sent",
+    "source_note": "pension life-certificate pattern: threat to stop pension, link to update; letter spacing from speech-to-text"
+  },
+  {
+    "id": "H-TA-01",
+    "lang": "ta",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "சித்தி போன் பண்ணாங்க, நேரம் இருக்கும்போது திரும்ப கூப்பிடச் சொன்னாங்க.",
+    "source_note": "ordinary family message: a relative asks for a call back"
+  },
+  {
+    "id": "H-TA-02",
+    "lang": "ta",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "பேங்க் மெசேஜ் வந்துச்சு, உங்க ஓடிபி யாருக்கும் சொல்ல வேண்டாம், பேங்க் ஊழியர்கள் எப்போதும் கேக்க மாட்டாங்கன்னு எழுதியிருக்கு.",
+    "source_note": "real bank awareness SMS pattern: warns the customer never to share the one-time code"
+  },
+  {
+    "id": "H-TA-03",
+    "lang": "ta",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "டாக்டர் கிளினிக்ல இருந்து மெசேஜ் வந்துச்சு, நாளைக்கு காலை பத்து மணிக்கு அப்பாயின்ட்மென்ட் இருக்கு.",
+    "source_note": "clinic appointment reminder SMS"
+  },
+  {
+    "id": "H-TA-04",
+    "lang": "ta",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "பேத்தி என் போன்ல வீடியோ கால் ஆப் எப்படி பயன்படுத்தறதுன்னு சொல்லிக் கொடுத்தா.",
+    "source_note": "grandchild helps an older relative learn a phone app"
+  },
+  {
+    "id": "H-TA-05",
+    "lang": "ta",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "மின்சார பில் கட்டிட்டேன், ரசீது மெசேஜ் வந்துச்சு.",
+    "source_note": "electricity bill payment receipt SMS"
+  },
+  {
+    "id": "H-TA-06",
+    "lang": "ta",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "பக்கத்து வீட்டு மாமா கோயில் திருவிழாக்கு நன்கொடை கேட்டார், நேர்ல வந்து ரசீது கொடுத்தார்.",
+    "source_note": "temple festival donation collected in person by a known neighbour"
+  },
+  {
+    "id": "H-TG-01",
+    "lang": "tanglish",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "akka phone pannanga, free ah irukkum podhu thirumba call pannunga nu sonnanga",
+    "source_note": "ordinary family message: a relative asks for a call back"
+  },
+  {
+    "id": "H-TG-02",
+    "lang": "tanglish",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "bank SMS vandhuchu, never share your OTP with anyone, bank staff will never ask nu eludhi irukku",
+    "source_note": "real bank awareness SMS pattern: never share the one-time code"
+  },
+  {
+    "id": "H-TG-03",
+    "lang": "tanglish",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "doctor appointment reminder vandhuchu, naalaiku kaalai pathu mani ku clinic ku vaanga nu",
+    "source_note": "clinic appointment reminder SMS"
+  },
+  {
+    "id": "H-TG-04",
+    "lang": "tanglish",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "peran en phone la whatsapp video call epdi pannanum nu solli koduthaan",
+    "source_note": "grandchild helps an older relative learn a phone app"
+  },
+  {
+    "id": "H-TG-05",
+    "lang": "tanglish",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "EB bill katti mudichen, receipt SMS vandhuchu",
+    "source_note": "electricity bill payment receipt SMS"
+  },
+  {
+    "id": "H-TG-06",
+    "lang": "tanglish",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "pakkathu veetu mama kovil thiruvizhaku nanganai kettaar, neril vandhu receipt kuduthaar",
+    "source_note": "temple festival donation collected in person by a known neighbour"
+  },
+  {
+    "id": "H-EN-01",
+    "lang": "en",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "My nephew called and asked me to ring him back this evening when I am free.",
+    "source_note": "ordinary family message: a relative asks for a call back"
+  },
+  {
+    "id": "H-EN-02",
+    "lang": "en",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "Bank message: your account statement is ready. Never share your OTP or PIN with anyone, the bank will never ask for it.",
+    "source_note": "real bank awareness SMS pattern: never share the one-time code or PIN"
+  },
+  {
+    "id": "H-EN-03",
+    "lang": "en",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "Reminder from the clinic: your appointment with the doctor is tomorrow at 10 am.",
+    "source_note": "clinic appointment reminder SMS"
+  },
+  {
+    "id": "H-EN-04",
+    "lang": "en",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "My granddaughter is helping me set up a video calling app on my phone.",
+    "source_note": "grandchild helps an older relative learn a phone app"
+  },
+  {
+    "id": "H-EN-05",
+    "lang": "en",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "Electricity bill paid successfully, the receipt came as a message.",
+    "source_note": "electricity bill payment receipt SMS"
+  },
+  {
+    "id": "H-EN-06",
+    "lang": "en",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "Our neighbour, whom we have known for years, asked for a donation for the temple festival and gave a receipt when he came to the house.",
+    "source_note": "temple festival donation collected in person by a known neighbour"
+  }
+]
