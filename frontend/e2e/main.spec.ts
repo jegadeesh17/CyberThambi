@@ -49,7 +49,7 @@ test.describe("keyless main screen", () => {
     expect(calls).toBe(0);
   });
 
-  test("AC-36 AC-37 keyless text gets a verdict; voice endpoints answer without a 5xx", async ({
+  test("AC-36 AC-37 keyless text gets a verdict; audio gets no_key; speak is off by default and answers without audio or notice", async ({
     request,
   }) => {
     const check = await request.post("/api/check", { multipart: { text: samples[0].text } });
@@ -68,7 +68,8 @@ test.describe("keyless main screen", () => {
 
     const speak = await request.post("/api/speak", { data: { text: "எச்சரிக்கை" } });
     expect(speak.status()).toBe(200);
-    expect(await speak.json()).toEqual({ audio_base64: null, notice: "no_key" });
+    // The spoken reply is off by default, so speak answers with no audio and no notice.
+    expect(await speak.json()).toEqual({ audio_base64: null, notice: null });
 
     const invalid = await request.post("/api/check", { multipart: { text: "   " } });
     expect(invalid.status()).toBe(400);

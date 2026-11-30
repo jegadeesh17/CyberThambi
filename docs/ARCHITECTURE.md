@@ -276,8 +276,9 @@ Used when the check response has no audio (see [Spoken verdict timing](#spoken-v
 
 | Case | Status | Body |
 |---|---|---|
+| Spoken reply off (`SPOKEN_REPLY` unset, the default) | 200 | `{"audio_base64": null, "notice": null}`, Sarvam is not called |
 | Synthesis succeeds | 200 | `{"audio_base64": "<base64 audio>", "notice": null}` |
-| No key | 200 | `{"audio_base64": null, "notice": "no_key"}` |
+| Spoken reply on, no key | 200 | `{"audio_base64": null, "notice": "no_key"}` |
 | Fails or exceeds 6 s | 200 | `{"audio_base64": null, "notice": "voice_down"}` |
 | Missing, empty or over-length text, or not JSON | 400 | error body |
 
