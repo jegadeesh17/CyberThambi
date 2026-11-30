@@ -14,10 +14,10 @@ Older people are the easiest target for phone and message fraud: fake "digital a
 - **"What I heard".** The transcript is shown in an editable box. Fix any word and check again.
 - **Typed or pasted input.** Paste a forwarded SMS or WhatsApp message instead of speaking.
 - **A clear verdict.** Danger (red), Suspicious (amber) or Not sure (grey, never green), with a Tamil headline, the warning signs found, and plain advice such as "don't pay, don't share the OTP, don't install any app".
-- **Spoken verdict.** The Tamil verdict is read aloud once, with a replay button.
+- **Spoken verdict (optional, off by default).** Set `SPOKEN_REPLY=true` to also hear the Tamil verdict. It is off because Sarvam's current Tamil voice model takes 30-60 seconds per reply, too slow for an anxious caller.
 - **One-tap calls.** "Call family" dials a number an adult child sets up once, kept only in the browser. "Call 1930" dials the national cyber-fraud helpline.
 - **Works with no keys.** Without a Sarvam key, typed input and the sample phrases still give full verdicts, and the mic explains that voice needs a key.
-- **WhatsApp channel (optional).** Send a Tamil voice note or text to a WhatsApp number and get the verdict back as text and Tamil audio.
+- **WhatsApp channel (optional).** Send a Tamil voice note or text to a WhatsApp number and get the Tamil verdict back as a message.
 
 ## Quick start
 
@@ -49,7 +49,7 @@ python -m uvicorn app.main:app --app-dir backend --port 8000
 
 1. Open http://localhost:8000 and tap OK on the one-line notice.
 2. Tap the mic and say, for example: *"CBI-ல இருந்து கால் பண்ணாங்க, digital arrest-னு சொல்லி பணம் கட்ட சொல்றாங்க"* ("They called from CBI, said it's a digital arrest, and told me to pay money").
-3. You see what the app heard, then a **Danger** verdict with the warning signs (government threat, urgent payment) and the advice. The verdict is spoken in Tamil.
+3. You see what the app heard, then a **Danger** verdict in Tamil with the warning signs (police or CBI pretext, digital arrest, urgent payment) and the advice.
 4. Tap **Call family** or **Call 1930**.
 
 Add `?demo=off` to the URL to hide the sample phrases.
@@ -87,8 +87,9 @@ All variables are optional. With none set, the app runs in keyless typed mode.
 
 | Variable | What it is for |
 |---|---|
-| `SARVAM_API_KEY` | Turns on voice input and spoken verdicts |
-| `SARVAM_STT_MODEL`, `SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER` | Override the default Sarvam models and voice |
+| `SARVAM_API_KEY` | Turns on voice input (and spoken verdicts when `SPOKEN_REPLY` is on) |
+| `SARVAM_STT_MODEL`, `SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER` | Override the default Sarvam models (`saarika:v2.5`, `bulbul:v3`) and voice (`kavitha`) |
+| `SPOKEN_REPLY` | `true` also speaks the verdict aloud (web and WhatsApp). Off by default: text-to-speech is slow today |
 | `LOG_LEVEL` | Root log level (default `INFO`) |
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | WhatsApp Cloud API sender credentials |
 | `WHATSAPP_VERIFY_TOKEN` | Your own random string for the webhook handshake |

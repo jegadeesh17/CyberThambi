@@ -184,9 +184,10 @@ The exact Sarvam request fields and model names are confirmed in S1 (see [Open q
 | Variable (`.env.example`) | Default | Purpose |
 |---|---|---|
 | `SARVAM_API_KEY` | unset | Turns voice on. Unset or empty means `voice_enabled = false`. |
-| `SARVAM_STT_MODEL` | Sarvam's current Tamil transcription model, confirmed in S1 | Speech-to-text model |
-| `SARVAM_TTS_MODEL` | Sarvam's current Bulbul model, confirmed in S1 | Text-to-speech model |
-| `SARVAM_TTS_SPEAKER` | a Tamil-capable Bulbul voice, confirmed in S1 | TTS voice |
+| `SARVAM_STT_MODEL` | `saarika:v2.5` (verified live 2026-11-30) | Speech-to-text model |
+| `SARVAM_TTS_MODEL` | `bulbul:v3` (verified live 2026-11-30; `bulbul:v2` is retired) | Text-to-speech model |
+| `SARVAM_TTS_SPEAKER` | `kavitha` (a `bulbul:v3` voice) | TTS voice |
+| `SPOKEN_REPLY` (`spoken_reply`) | off | `true`, `1`, `yes` or `on` turns the spoken reply on (web and WhatsApp). Off by default because text-to-speech is too slow today (see [Spoken verdict timing](#spoken-verdict-timing)). Voice input does not depend on it. |
 | `LOG_LEVEL` | `INFO` | Root log level |
 | `WHATSAPP_ACCESS_TOKEN` (`whatsapp_access_token`) | unset | Graph API bearer token. Meta for Developers → your app → WhatsApp → API Setup. The temporary token expires after about 24 hours. |
 | `WHATSAPP_PHONE_NUMBER_ID` (`whatsapp_phone_number_id`) | unset | The sending number's id, from the same API Setup page |
@@ -196,7 +197,7 @@ The exact Sarvam request fields and model names are confirmed in S1 (see [Open q
 
 `whatsapp_enabled` is a property: true only when the access token, phone number id, verify token and app secret are all non-blank.
 
-These are code constants on `Settings`, not environment variables: `stt_timeout_s = 8.0`, `tts_timeout_s = 6.0`, `inline_tts = True` (see [Spoken verdict timing](#spoken-verdict-timing)), `max_text_chars = 2000`, `max_audio_bytes = 1_000_000`, `max_body_bytes = 1_048_576`, `max_speak_chars = 400`, `whatsapp_timeout_s = 10.0`, `whatsapp_max_audio_bytes = 5_000_000`, `whatsapp_reply_max_chars = 4000`.
+These are code constants on `Settings`, not environment variables: `stt_timeout_s = 8.0`, `tts_timeout_s = 60.0`, `inline_tts = False` (see [Spoken verdict timing](#spoken-verdict-timing)), `max_text_chars = 2000`, `max_audio_bytes = 1_000_000`, `max_body_bytes = 1_048_576`, `max_speak_chars = 400`, `whatsapp_timeout_s = 10.0`, `whatsapp_max_audio_bytes = 5_000_000`, `whatsapp_reply_max_chars = 4000`.
 
 ## Routes
 
@@ -231,7 +232,7 @@ The frontend maps codes to Tamil strings in `frontend/src/texts.ts` (`NOTICE_TEX
 
 ### GET /api/config
 
-200 `{"voice_enabled": true}` when `SARVAM_API_KEY` is set and not empty, otherwise `{"voice_enabled": false}`. The key itself is never returned.
+200 `{"voice_enabled": <bool>, "speak_enabled": <bool>}`. `voice_enabled` is true when `SARVAM_API_KEY` is set and not empty (the mic works). `speak_enabled` is `voice_enabled` and `SPOKEN_REPLY` (the verdict is also spoken). The key itself is never returned.
 
 ### POST /api/check
 
@@ -290,10 +291,10 @@ The audio comes back base64-encoded in JSON, not as a raw audio body, so both en
 
 Text-to-speech inside `POST /api/check` can delay the text verdict by up to 6 s (up to 14 s on the voice path, with speech-to-text first). The fallback keeps the API contract unchanged ([ADR-0010](DECISIONS.md#adr-0010-spoken-audio-inside-the-check-response-with-a-speak-fallback)).
 
-- **Server:** when `Settings.inline_tts` is `True`, the route synthesizes `spoken_ta` within the 6 s budget and returns `audio_base64`, or `null` with `voice_down`. When it is `False`, the route skips synthesis and returns `audio_base64: null` with no notice.
-- **Frontend, always:** render the full text verdict first. Then, if `audio_base64` is present, play it. If it is null, `voice_enabled` is true, a verdict exists and `notice` is not `voice_down` or `no_key`, call `POST /api/speak` with `verdict.spoken_ta` and play the result, or show S-VOICE-DOWN.
-- **Default:** `inline_tts = True`. Tests cover both values. With no key, audio is always null and `/api/speak` is never called.
-- **Switch after the live speech check:** if S1 measures text-to-speech above 2 s median, set `inline_tts = False`. The text verdict then arrives right after the rules run, and audio follows through `/api/speak`. It is a one-line change, with no contract or frontend change.
+- **Measured on 2026-11-30:** Sarvam `bulbul:v3` took 30-60 s or more per sentence (the full 300-character verdict timed out at 60 s); speech-to-text took about 2 s. So the spoken reply is **off by default** (`SPOKEN_REPLY`), and the product gives a written Tamil verdict to a spoken or typed question.
+- **Spoken reply off (default):** `/api/check` never synthesizes; `/api/speak` returns `{"audio_base64": null, "notice": null}` without calling Sarvam; WhatsApp sends only the text verdict. The frontend reads `speak_enabled: false` from `/api/config` and shows no replay button.
+- **Spoken reply on:** when `Settings.inline_tts` is `True`, the route synthesizes `spoken_ta` within `tts_timeout_s` and returns `audio_base64`, or `null` with `voice_down`. When it is `False` (the default), the route skips synthesis and the frontend renders the text verdict first, then calls `POST /api/speak` with `verdict.spoken_ta` and plays the result, or shows S-VOICE-DOWN. WhatsApp sends the text verdict first and the audio after it.
+- **With no key,** audio is always null and `/api/speak` is never called.
 
 ## WhatsApp channel
 
@@ -394,7 +395,7 @@ Helpers: `lib/storage.ts` (`hasConsent`, `saveConsent`, `loadFamily`, `saveFamil
 ```ts
 export type NoticeCode = "no_key" | "cant_hear" | "more_detail" | "voice_down" | "error";
 export interface ApiClient {
-  getConfig(): Promise<AppConfig>;                // { voice_enabled }; on failure { voice_enabled: false }
+  getConfig(): Promise<AppConfig>;                // { voice_enabled, speak_enabled }; on failure both false
   checkText(text: string): Promise<CheckResult>;  // multipart field "text"; never rejects
   checkAudio(audio: Blob): Promise<CheckResult>;  // multipart field "audio", file "voice.webm"; never rejects
   speak(text: string): Promise<SpeakResult>;      // never rejects
@@ -501,9 +502,9 @@ None. No database, queue or extra container.
 
 | Item | Result |
 |---|---|
-| Speech-to-text endpoint, request fields and model name (the project owner named Saaras; Sarvam also offers Saarika for same-language transcription; confirm which returns Tamil text rather than an English translation) | TBD |
-| Text-to-speech endpoint, request fields, model name, Tamil speaker and returned format | TBD |
+| Speech-to-text endpoint, request fields and model name (the project owner named Saaras; Sarvam also offers Saarika for same-language transcription; confirm which returns Tamil text rather than an English translation) | `saarika:v2.5` with `language_code: ta-IN` returns 200 in about 2 s (2026-11-30) |
+| Text-to-speech endpoint, request fields, model name, Tamil speaker and returned format | `bulbul:v2` and speaker `anushka` are rejected; `bulbul:v3` with `kavitha` returns base64 WAV in `audios[0]` (2026-11-30) |
 | Browser WebM/Opus accepted as is | TBD |
 | Script returned for Tamil and for Tanglish speech (Tamil script, Latin or mixed), and whether the cue table covers it | TBD |
-| Latency for each of the 3 recordings and 3 syntheses; decision on `inline_tts` | TBD |
+| Latency for each of the 3 recordings and 3 syntheses; decision on `inline_tts` | Text-to-speech 30-60 s or more per sentence; `inline_tts = False` and the spoken reply off by default (2026-11-30) |
 | Accuracy on an older voice and in a noisy room | TBD |
