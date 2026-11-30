@@ -164,3 +164,38 @@ def test_advance_payment_request_with_police_pretext_is_danger() -> None:
 def test_relative_mentioning_kaasu_alone_is_not_danger() -> None:
     verdict = scam_rules.check("Anna veetuku kaasu kondu varuvaanga")
     assert verdict.level != "danger"
+
+
+def test_app_inside_unrelated_words_does_not_ask_to_install() -> None:
+    for phrase in (
+        "I applied for my passport",
+        "Doctor appointment tomorrow",
+        "Thatha, approve panna sollunga",
+        "Happy birthday paati",
+    ):
+        verdict = scam_rules.check(phrase)
+        assert "ASK_INSTALL" not in verdict.rule_ids, phrase
+        assert verdict.level != "danger", phrase
+
+
+def test_short_stem_followed_by_pan_inside_tanglish_verb_is_not_an_id_request() -> None:
+    assert "ASK_ID_DETAILS" not in scam_rules.check("approve panna sollunga").rule_ids
+
+
+def test_app_as_a_whole_word_still_asks_to_install() -> None:
+    for phrase in (
+        "install AnyDesk app now",
+        "app download pannunga",
+        "apps install pannu",
+        "app-la click pannunga",
+        "send me the apk",
+    ):
+        assert "ASK_INSTALL" in scam_rules.check(phrase).rule_ids, phrase
+
+
+def test_genuine_app_mention_is_not_danger_without_other_cues() -> None:
+    verdict = scam_rules.check(
+        "My granddaughter is helping me set up a video calling app on my phone."
+    )
+    assert verdict.level == "suspicious"
+    assert verdict.rule_ids == ("ASK_INSTALL",)

@@ -218,6 +218,8 @@ Speech-to-text gets a third or more of an older speaker's words wrong, splits or
 ### Decision
 Text is normalised (case, punctuation, Unicode form). Stems longer than 3 characters match anywhere in the text with spaces removed, which covers suffixes and split or merged words. Stems of 3 characters or fewer (such as `otp`, `pin`, `eb`) match only at the start of a word. Without that limit, `pin` would match inside "shopping" and `eb` inside "web".
 
+Amended 2026-11-30: start-of-word was not enough. A held-out set of 54 messages showed `app` firing on "applied" and "appointment", and `pan` on the Tanglish verb "panna". Short Latin-script stems now match a whole token, or the token plus a digit or a short known ending. On that set, harmless messages flagged Danger or Suspicious fell from 12 of 18 to 8 of 18, and scams flagged fell from 34 of 36 to 33 of 36, because the lost hits had come from the false `pan` match.
+
 ### Alternatives considered
 Exact words (too brittle for speech errors); fuzzy edit-distance matching (more false alarms, harder to reason about and test).
 

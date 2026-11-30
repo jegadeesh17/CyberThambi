@@ -10,6 +10,12 @@ Level = Literal["danger", "suspicious", "not_sure"]
 Group = Literal["ASK", "PRETEXT", "PRESSURE"]
 
 _SHORT_STEM_MAX_LEN = 3
+# Endings a short Latin stem may carry and still count as the same word: plurals, Tanglish case
+# endings ("otpa", "appla", "appai") and a few English forms. Anything else ("applied",
+# "appointment", "approve") is a different word that merely starts with the same letters.
+_SHORT_STEM_SUFFIXES = frozenset(
+    {"s", "es", "a", "e", "i", "ee", "ah", "la", "ai", "ku", "um", "id", "ing", "ed"}
+)
 _MAX_SPOKEN_SIGNS = 3
 _MAX_SPOKEN_CHARS = 400
 
@@ -628,10 +634,19 @@ def word_count(text: str) -> int:
     return len(text.split())
 
 
+def _short_stem_matches(stem: str, tok: str) -> bool:
+    if not tok.startswith(stem):
+        return False
+    if not stem.isascii():
+        return True
+    rest = tok[len(stem) :]
+    return rest == "" or rest.isdigit() or rest in _SHORT_STEM_SUFFIXES
+
+
 def _cue_matches(cue: Cue, tokens: list[str], compact: str) -> bool:
     for stem in cue.stems:
         if len(stem) <= _SHORT_STEM_MAX_LEN:
-            if any(tok.startswith(stem) for tok in tokens):
+            if any(_short_stem_matches(stem, tok) for tok in tokens):
                 return True
         elif stem in compact:
             return True
