@@ -2,7 +2,7 @@
 
 A Tamil voice "is this real?" check for older people in Tamil Nadu: describe a worrying call or message out loud, and hear a Tamil verdict with plain advice.
 
-**Demo video:** DEMO_VIDEO_LINK
+**Demo video:** https://youtu.be/jlGdkAqzQxI
 
 ## The problem
 
