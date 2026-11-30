@@ -90,6 +90,7 @@ class ConfigResponse(BaseModel):
     """Response payload for GET /api/config."""
 
     voice_enabled: bool
+    speak_enabled: bool
 
 
 class HealthResponse(BaseModel):
@@ -346,7 +347,10 @@ async def read_config(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> ConfigResponse:
     """Expose public feature capability without revealing secrets."""
-    return ConfigResponse(voice_enabled=settings.voice_enabled)
+    return ConfigResponse(
+        voice_enabled=settings.voice_enabled,
+        speak_enabled=settings.voice_enabled and settings.spoken_reply,
+    )
 
 
 async def _synthesize_inline(
@@ -354,7 +358,7 @@ async def _synthesize_inline(
     settings: Settings,
     synthesizer: Synthesizer,
 ) -> tuple[str | None, bool, int]:
-    if not (settings.inline_tts and settings.voice_enabled):
+    if not (settings.spoken_reply and settings.inline_tts and settings.voice_enabled):
         return None, False, 0
 
     tts_start = time.monotonic()
@@ -518,6 +522,8 @@ async def speak_verdict(
         return _error_response(400, "empty_text")
     if len(trimmed) > settings.max_speak_chars:
         return _error_response(400, "text_too_long")
+    if not settings.spoken_reply:
+        return SpeakResponse(audio_base64=None, notice=None)
 
     tts_start = time.monotonic()
     try:

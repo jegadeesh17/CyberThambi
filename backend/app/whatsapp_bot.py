@@ -289,6 +289,8 @@ async def handle_incoming(
             max_chars=settings.whatsapp_reply_max_chars,
         )
         await wa.send_text(msg.from_number, reply_text)
+        if not settings.spoken_reply:
+            return
 
         tts_start = time.monotonic()
         try:

@@ -9,19 +9,27 @@ from fastapi.testclient import TestClient
 
 def test_health_and_config_keyless_and_keyed(client: TestClient) -> None:
     assert client.get("/api/health").json() == {"status": "ok"}
-    assert client.get("/api/config").json() == {"voice_enabled": False}
+    assert client.get("/api/config").json() == {"voice_enabled": False, "speak_enabled": False}
 
     main.app.dependency_overrides[get_settings] = lambda: Settings(sarvam_api_key="test-key")
     resp = client.get("/api/config")
     assert resp.status_code == 200
-    assert resp.json() == {"voice_enabled": True}
+    assert resp.json() == {"voice_enabled": True, "speak_enabled": False}
+
+    main.app.dependency_overrides[get_settings] = lambda: Settings(
+        sarvam_api_key="test-key", spoken_reply=True
+    )
+    assert client.get("/api/config").json() == {"voice_enabled": True, "speak_enabled": True}
+
+    main.app.dependency_overrides[get_settings] = lambda: Settings(spoken_reply=True)
+    assert client.get("/api/config").json() == {"voice_enabled": False, "speak_enabled": False}
 
 
 def test_check_text_voice_on_tts_succeeds(client: TestClient) -> None:
     wav_bytes = b"RIFFdemoWAVE"
     synth = FakeSynthesizer(wav_bytes)
     main.app.dependency_overrides[get_settings] = lambda: Settings(
-        sarvam_api_key="test-key", inline_tts=True
+        sarvam_api_key="test-key", inline_tts=True, spoken_reply=True
     )
     main.app.dependency_overrides[get_synthesizer] = lambda: synth
 
@@ -67,10 +75,28 @@ def test_check_text_inline_tts_false_skips_synthesis(client: TestClient) -> None
     assert synth.calls == []
 
 
+def test_check_text_spoken_reply_off_skips_synthesis_even_with_inline_tts(
+    client: TestClient,
+) -> None:
+    synth = FakeSynthesizer(b"WAV")
+    main.app.dependency_overrides[get_settings] = lambda: Settings(
+        sarvam_api_key="test-key", inline_tts=True, spoken_reply=False
+    )
+    main.app.dependency_overrides[get_synthesizer] = lambda: synth
+
+    resp = client.post("/api/check", data={"text": "Bank KYC OTP request urgent"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["verdict"]["level"] == "danger"
+    assert body["audio_base64"] is None
+    assert body["notice"] is None
+    assert synth.calls == []
+
+
 def test_check_text_one_or_two_words_returns_more_detail(client: TestClient) -> None:
     wav_bytes = b"WAV"
     main.app.dependency_overrides[get_settings] = lambda: Settings(
-        sarvam_api_key="test-key", inline_tts=True
+        sarvam_api_key="test-key", inline_tts=True, spoken_reply=True
     )
     main.app.dependency_overrides[get_synthesizer] = lambda: FakeSynthesizer(wav_bytes)
 
@@ -85,7 +111,7 @@ def test_check_text_one_or_two_words_returns_more_detail(client: TestClient) -> 
 
 def test_check_text_tts_failure_returns_voice_down_with_verdict(client: TestClient) -> None:
     main.app.dependency_overrides[get_settings] = lambda: Settings(
-        sarvam_api_key="test-key", inline_tts=True
+        sarvam_api_key="test-key", inline_tts=True, spoken_reply=True
     )
     main.app.dependency_overrides[get_synthesizer] = lambda: FakeSynthesizer(
         SpeechError("tts failed")
@@ -101,7 +127,7 @@ def test_check_text_tts_failure_returns_voice_down_with_verdict(client: TestClie
 
 def test_check_text_tts_timeout_returns_voice_down(client: TestClient) -> None:
     main.app.dependency_overrides[get_settings] = lambda: Settings(
-        sarvam_api_key="test-key", tts_timeout_s=0.05, inline_tts=True
+        sarvam_api_key="test-key", tts_timeout_s=0.05, inline_tts=True, spoken_reply=True
     )
     main.app.dependency_overrides[get_synthesizer] = lambda: FakeSynthesizer(b"WAV", delay_s=0.2)
 
@@ -193,7 +219,7 @@ def test_check_audio_transcript_heard_and_trimmed_to_limit(client: TestClient) -
     long_transcript = "  Bank OTP urgent " + ("x" * 2500)
     wav_bytes = b"RIFFvoice"
     main.app.dependency_overrides[get_settings] = lambda: Settings(
-        sarvam_api_key="test-key", inline_tts=True
+        sarvam_api_key="test-key", inline_tts=True, spoken_reply=True
     )
     main.app.dependency_overrides[get_transcriber] = lambda: FakeTranscriber(long_transcript)
     main.app.dependency_overrides[get_synthesizer] = lambda: FakeSynthesizer(wav_bytes)

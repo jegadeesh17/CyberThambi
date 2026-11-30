@@ -53,3 +53,21 @@ def test_public_host_suffixes_default_and_env_override(monkeypatch: pytest.Monke
 
     monkeypatch.setenv("PUBLIC_HOST_SUFFIXES", "  ")
     assert config.load_settings().public_host_suffixes == ("trycloudflare.com",)
+
+
+def test_spoken_reply_defaults_off_and_parses_truthy_env_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(config, "load_dotenv", lambda: False)
+    assert config.Settings().spoken_reply is False
+
+    monkeypatch.delenv("SPOKEN_REPLY", raising=False)
+    assert config.load_settings().spoken_reply is False
+
+    for value in ("1", "true", "TRUE", " Yes ", "on", "On"):
+        monkeypatch.setenv("SPOKEN_REPLY", value)
+        assert config.load_settings().spoken_reply is True, value
+
+    for value in ("", "0", "false", "no", "off", "maybe"):
+        monkeypatch.setenv("SPOKEN_REPLY", value)
+        assert config.load_settings().spoken_reply is False, value

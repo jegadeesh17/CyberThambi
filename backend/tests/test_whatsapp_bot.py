@@ -122,7 +122,7 @@ def test_format_reply_strips_whatsapp_formatting_from_heard_excerpt() -> None:
 
 
 def test_handle_incoming_voice_note_order_transcribe_then_text_then_audio() -> None:
-    settings = Settings(sarvam_api_key="live-key")
+    settings = Settings(sarvam_api_key="live-key", spoken_reply=True)
     transcriber = FakeTranscriber("Bank KYC blocked share OTP now")
     synthesizer = FakeSynthesizer(b"ID3mp3")
     wa = FakeWhatsAppClient(
@@ -154,7 +154,7 @@ def test_handle_incoming_voice_note_order_transcribe_then_text_then_audio() -> N
 
 
 def test_handle_incoming_text_message_sends_verdict_and_audio() -> None:
-    settings = Settings(sarvam_api_key="live-key")
+    settings = Settings(sarvam_api_key="live-key", spoken_reply=True)
     transcriber = FakeTranscriber("unused")
     synthesizer = FakeSynthesizer(b"ID3mp3")
     wa = FakeWhatsAppClient()
@@ -425,3 +425,35 @@ def test_log_statuses_ignores_garbage(caplog: pytest.LogCaptureFixture) -> None:
         "channel=whatsapp status=- error_code=- error_title=-",
         "channel=whatsapp status=failed error_code=- error_title=-",
     ]
+
+
+def test_handle_incoming_spoken_reply_off_sends_text_only() -> None:
+    settings = Settings(sarvam_api_key="live-key", spoken_reply=False)
+    synthesizer = FakeSynthesizer(b"ID3mp3")
+    wa = FakeWhatsAppClient(download_result=(b"ogg-bytes", "audio/ogg; codecs=opus"))
+    transcriber = FakeTranscriber("Bank KYC blocked share OTP now")
+    voice_msg = whatsapp_bot.Incoming(
+        message_id="wamid.off1",
+        from_number="919876543210",
+        kind="audio",
+        media_id="in-media-2",
+        mime="audio/ogg; codecs=opus",
+    )
+
+    asyncio.run(whatsapp_bot.handle_incoming(voice_msg, settings, transcriber, synthesizer, wa))
+
+    assert [name for name, _ in wa.calls] == ["download_media", "send_text"]
+    assert transcriber.calls == [(b"ogg-bytes", "audio/ogg; codecs=opus")]
+    assert texts_ta.WA_LEVEL_LABELS["danger"] in str(wa.calls[1][1][1])
+    assert synthesizer.calls == []
+
+    wa_text = FakeWhatsAppClient()
+    text_msg = whatsapp_bot.Incoming(
+        message_id="wamid.off2",
+        from_number="919876543210",
+        kind="text",
+        text="Digital arrest CBI call",
+    )
+    asyncio.run(whatsapp_bot.handle_incoming(text_msg, settings, transcriber, synthesizer, wa_text))
+    assert [name for name, _ in wa_text.calls] == ["send_text"]
+    assert synthesizer.calls == []

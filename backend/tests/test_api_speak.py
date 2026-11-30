@@ -10,7 +10,9 @@ from fastapi.testclient import TestClient
 def test_speak_succeeds(client: TestClient) -> None:
     wav_bytes = b"RIFFspeak"
     synth = FakeSynthesizer(wav_bytes)
-    main.app.dependency_overrides[get_settings] = lambda: Settings(sarvam_api_key="test-key")
+    main.app.dependency_overrides[get_settings] = lambda: Settings(
+        sarvam_api_key="test-key", spoken_reply=True
+    )
     main.app.dependency_overrides[get_synthesizer] = lambda: synth
 
     resp = client.post("/api/speak", json={"text": "  கவனம்  "})
@@ -23,14 +25,28 @@ def test_speak_succeeds(client: TestClient) -> None:
 
 
 def test_speak_keyless_returns_no_key(client: TestClient) -> None:
+    main.app.dependency_overrides[get_settings] = lambda: Settings(spoken_reply=True)
     resp = client.post("/api/speak", json={"text": "கவனம்"})
     assert resp.status_code == 200
     assert resp.json() == {"audio_base64": None, "notice": "no_key"}
 
 
+def test_speak_spoken_reply_off_returns_null_without_synthesizing(client: TestClient) -> None:
+    synth = FakeSynthesizer(b"WAV")
+    main.app.dependency_overrides[get_settings] = lambda: Settings(
+        sarvam_api_key="test-key", spoken_reply=False
+    )
+    main.app.dependency_overrides[get_synthesizer] = lambda: synth
+
+    resp = client.post("/api/speak", json={"text": "கவனம்"})
+    assert resp.status_code == 200
+    assert resp.json() == {"audio_base64": None, "notice": None}
+    assert synth.calls == []
+
+
 def test_speak_failure_and_timeout_return_voice_down(client: TestClient) -> None:
     main.app.dependency_overrides[get_settings] = lambda: Settings(
-        sarvam_api_key="test-key", tts_timeout_s=0.05
+        sarvam_api_key="test-key", tts_timeout_s=0.05, spoken_reply=True
     )
     main.app.dependency_overrides[get_synthesizer] = lambda: FakeSynthesizer(
         SpeechError("tts error")

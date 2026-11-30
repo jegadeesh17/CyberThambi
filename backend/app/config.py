@@ -31,6 +31,7 @@ class Settings:
     stt_timeout_s: float = 8.0
     tts_timeout_s: float = 60.0
     inline_tts: bool = False
+    spoken_reply: bool = False
     max_text_chars: int = 2000
     max_audio_bytes: int = 1_000_000
     max_body_bytes: int = 1_048_576
@@ -64,6 +65,10 @@ def _env_or_default(name: str, default: str) -> str:
     return value or default
 
 
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _public_host_suffixes() -> tuple[str, ...]:
     raw = os.environ.get("PUBLIC_HOST_SUFFIXES", "")
     suffixes = tuple(part.strip().lower() for part in raw.split(",") if part.strip())
@@ -86,6 +91,7 @@ def load_settings() -> Settings:
         whatsapp_graph_version=_env_or_default(
             "WHATSAPP_GRAPH_VERSION", DEFAULT_WHATSAPP_GRAPH_VERSION
         ),
+        spoken_reply=_env_flag("SPOKEN_REPLY"),
         public_host_suffixes=_public_host_suffixes(),
     )
 

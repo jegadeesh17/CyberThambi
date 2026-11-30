@@ -16,6 +16,7 @@ def _wa_settings(
     *,
     sarvam_api_key: str = "sarvam-key",
     max_body_bytes: int = 1_048_576,
+    spoken_reply: bool = True,
 ) -> Settings:
     return Settings(
         sarvam_api_key=sarvam_api_key,
@@ -24,6 +25,7 @@ def _wa_settings(
         whatsapp_verify_token="verify-secret",
         whatsapp_app_secret="app-secret",
         max_body_bytes=max_body_bytes,
+        spoken_reply=spoken_reply,
     )
 
 
@@ -105,7 +107,7 @@ def test_whatsapp_webhook_verify_handshake_and_config_unchanged(client: TestClie
 
     cfg = client.get("/api/config")
     assert cfg.status_code == 200
-    assert cfg.json() == {"voice_enabled": False}
+    assert cfg.json() == {"voice_enabled": False, "speak_enabled": False}
 
 
 def test_whatsapp_post_valid_signature_schedules_handling_and_deduplicates(
