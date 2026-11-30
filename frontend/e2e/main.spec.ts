@@ -190,6 +190,8 @@ test.describe("verdict", () => {
   });
 
   test("AC-71 axe finds no serious or critical violations on any level", async ({ page }) => {
+    // Axe measures the settled colours, not the verdict card mid fade-in.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await openMain(page);
     await waitForConfig(page);
     await expectNoAxeViolations(page);
