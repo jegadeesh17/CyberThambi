@@ -11,12 +11,16 @@ export const DEFAULT_TO_MOCK = false;
  *  - `?mock=1`  always the mock
  *  - `?mock=0`  always the real HTTP client
  *  - otherwise the mock when Vite runs in `mock` mode or DEFAULT_TO_MOCK is set
- * In mock mode, `?voice=off` simulates a server without a speech key.
+ * In mock mode, `?voice=off` simulates a server without a speech key and
+ * `?speak=on` turns on the spoken verdict, which is off by default.
  */
 export function chooseClient(search: string, mode: string): ApiClient {
   const params = new URLSearchParams(search);
   const flag = params.get("mock");
   const useMock = flag === "1" || (flag !== "0" && (mode === "mock" || DEFAULT_TO_MOCK));
   if (!useMock) return httpClient;
-  return createMockClient({ voiceEnabled: params.get("voice") !== "off" });
+  return createMockClient({
+    voiceEnabled: params.get("voice") !== "off",
+    speakEnabled: params.get("speak") === "on",
+  });
 }

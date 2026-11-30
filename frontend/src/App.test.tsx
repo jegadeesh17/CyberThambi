@@ -32,6 +32,7 @@ vi.mock("./lib/audio", () => ({
 }));
 
 const FAST = { latencyMs: 0 };
+const SPEAKING = { ...FAST, speakEnabled: true };
 
 function renderApp(client: ApiClient = createMockClient(FAST), search = "") {
   window.history.pushState({}, "", `/${search}`);
@@ -145,7 +146,7 @@ describe("verdict audio", () => {
   it("AC-14 renders the written verdict before any audio plays", async () => {
     withConsent();
     const user = userEvent.setup();
-    renderApp();
+    renderApp(createMockClient(SPEAKING));
     await typeAndCheck(user, "CBI officer digital arrest anuppunga paisa");
     await screen.findByRole("article");
     await waitFor(() => expect(played.calls).toHaveLength(1));
@@ -155,7 +156,7 @@ describe("verdict audio", () => {
   it("AC-17 offers a replay button when audio exists", async () => {
     withConsent();
     const user = userEvent.setup();
-    renderApp();
+    renderApp(createMockClient(SPEAKING));
     await typeAndCheck(user, "CBI officer digital arrest anuppunga paisa");
     await screen.findByRole("article");
     expect(screen.getByRole("button", { name: /கேளுங்கள்/ })).toBeInTheDocument();
@@ -165,7 +166,7 @@ describe("verdict audio", () => {
     withConsent();
     const user = userEvent.setup();
     // Keyless: the mock returns audio_base64 null and the screen never asks to speak.
-    renderApp(createMockClient({ ...FAST, voiceEnabled: false }));
+    renderApp(createMockClient({ ...SPEAKING, voiceEnabled: false }));
     await typeAndCheck(user, "CBI officer digital arrest anuppunga paisa");
     const card = await screen.findByRole("article");
     expect(within(card).getByRole("heading", { level: 2 })).toHaveTextContent(LEVEL_WORD.danger);
@@ -176,7 +177,7 @@ describe("verdict audio", () => {
   it("falls back to speak() when the check response has no audio, after the text is shown", async () => {
     withConsent();
     const user = userEvent.setup();
-    const client = createMockClient(FAST);
+    const client = createMockClient(SPEAKING);
     const original = client.checkText.bind(client);
     client.checkText = async (text) => ({ ...(await original(text)), audio_base64: null });
     const speak = vi.spyOn(client, "speak");
@@ -186,6 +187,40 @@ describe("verdict audio", () => {
     await waitFor(() => expect(speak).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(played.calls).toHaveLength(1));
     expect(played.calls[0].headlineVisible).toBe(true);
+  });
+});
+
+describe("text-only verdict", () => {
+  it("AC-18 shows the text verdict only when speak_enabled is false: no speak request, no audio, no replay button", async () => {
+    withConsent();
+    const user = userEvent.setup();
+    const client = createMockClient(FAST);
+    expect((await client.getConfig()).speak_enabled).toBe(false);
+    const speak = vi.spyOn(client, "speak");
+    // Even if a response carried audio, a server that is not speaking must stay silent.
+    const original = client.checkText.bind(client);
+    client.checkText = async (text) => ({ ...(await original(text)), audio_base64: "QUJD" });
+    renderApp(client);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /பேசு/ })).not.toHaveAttribute("aria-disabled", "true"),
+    );
+
+    await typeAndCheck(user, "CBI officer digital arrest anuppunga paisa");
+    const card = await screen.findByRole("article");
+    expect(within(card).getByRole("heading", { level: 2 })).toHaveTextContent(LEVEL_WORD.danger);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(speak).not.toHaveBeenCalled();
+    expect(played.calls).toHaveLength(0);
+    expect(within(card).queryByRole("button", { name: /கேளுங்கள்/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(NOTICE_TEXT.voice_down)).not.toBeInTheDocument();
+  });
+
+  it("AC-18 keeps the mic available when voice is on and speaking is off", async () => {
+    withConsent();
+    renderApp(createMockClient(FAST));
+    const mic = await screen.findByRole("button", { name: /பேசு/ });
+    await waitFor(() => expect(mic).not.toHaveAttribute("aria-disabled", "true"));
+    expect(screen.queryByText(S_NO_KEY)).not.toBeInTheDocument();
   });
 });
 
@@ -211,7 +246,7 @@ describe("unclear input", () => {
   it("AC-28 lets the user type and get a full verdict after a voice-down notice", async () => {
     withConsent();
     const user = userEvent.setup();
-    renderApp();
+    renderApp(createMockClient(SPEAKING));
     await typeAndCheck(user, "hello [voice-down] there friend");
     expect(await screen.findByText(NOTICE_TEXT.voice_down)).toBeInTheDocument();
     expect(screen.getByRole("article")).toBeInTheDocument();

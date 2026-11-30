@@ -51,14 +51,29 @@ describe("mock client", () => {
 
   it("AC-34 and AC-36 and AC-37 keyless mode reports voice off, returns no audio and answers with no_key", async () => {
     const client = createMockClient({ ...fast, voiceEnabled: false });
-    expect(await client.getConfig()).toEqual({ voice_enabled: false });
+    expect(await client.getConfig()).toEqual({ voice_enabled: false, speak_enabled: false });
     expect((await client.checkText("CBI digital arrest anuppunga")).audio_base64).toBeNull();
     expect((await client.checkAudio(new Blob(["x"]))).notice).toBe("no_key");
     expect((await client.speak("x")).notice).toBe("no_key");
   });
 
+  it("speaks nothing by default: speak_enabled is false and checks return no audio", async () => {
+    const client = createMockClient(fast);
+    expect(await client.getConfig()).toEqual({ voice_enabled: true, speak_enabled: false });
+    const result = await client.checkText("CBI digital arrest anuppunga");
+    expect(result.audio_base64).toBeNull();
+    expect(result.notice).toBeNull();
+  });
+
+  it("returns audio and reports speak_enabled when speaking is switched on", async () => {
+    const client = createMockClient({ ...fast, speakEnabled: true });
+    expect(await client.getConfig()).toEqual({ voice_enabled: true, speak_enabled: true });
+    expect((await client.checkText("CBI digital arrest anuppunga")).audio_base64).toEqual(expect.any(String));
+    expect((await client.speak("x")).audio_base64).toEqual(expect.any(String));
+  });
+
   it("answers voice_down with a verdict and no audio on request", async () => {
-    const result = await createMockClient(fast).checkText("one [voice-down] two three");
+    const result = await createMockClient({ ...fast, speakEnabled: true }).checkText("one [voice-down] two three");
     expect(result.notice).toBe("voice_down");
     expect(result.audio_base64).toBeNull();
     expect(result.verdict).not.toBeNull();
@@ -69,7 +84,12 @@ describe("client selection", () => {
   it("uses the mock for ?mock=1 and ?voice=off turns voice off in it", async () => {
     const client = chooseClient("?mock=1&voice=off", "development");
     expect(client).not.toBe(httpClient);
-    expect(await client.getConfig()).toEqual({ voice_enabled: false });
+    expect(await client.getConfig()).toEqual({ voice_enabled: false, speak_enabled: false });
+  });
+
+  it("turns the spoken verdict on in the mock only with ?speak=on", async () => {
+    expect((await chooseClient("?mock=1", "development").getConfig()).speak_enabled).toBe(false);
+    expect((await chooseClient("?mock=1&speak=on", "development").getConfig()).speak_enabled).toBe(true);
   });
 
   it("uses the real client for ?mock=0", () => {
@@ -96,7 +116,17 @@ describe("http client", () => {
       audio_base64: null,
       notice: "error",
     });
-    expect(await httpClient.getConfig()).toEqual({ voice_enabled: false });
+    expect(await httpClient.getConfig()).toEqual({ voice_enabled: false, speak_enabled: false });
+  });
+
+  it("reads speak_enabled from /api/config and treats a missing field as false", async () => {
+    const reply = (body: object) => vi.fn().mockResolvedValue(new Response(JSON.stringify(body)));
+    vi.stubGlobal("fetch", reply({ voice_enabled: true, speak_enabled: true }));
+    expect(await httpClient.getConfig()).toEqual({ voice_enabled: true, speak_enabled: true });
+    vi.stubGlobal("fetch", reply({ voice_enabled: true }));
+    expect(await httpClient.getConfig()).toEqual({ voice_enabled: true, speak_enabled: false });
+    vi.stubGlobal("fetch", reply({ voice_enabled: true, speak_enabled: "yes" }));
+    expect((await httpClient.getConfig()).speak_enabled).toBe(false);
   });
 
   it("turns a non-2xx response into the error notice", async () => {

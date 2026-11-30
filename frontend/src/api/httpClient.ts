@@ -38,11 +38,14 @@ export const httpClient: ApiClient = {
   async getConfig(): Promise<AppConfig> {
     try {
       const response = await fetch("/api/config");
-      if (!response.ok) return { voice_enabled: false };
+      if (!response.ok) return { voice_enabled: false, speak_enabled: false };
       const data = (await response.json()) as Partial<AppConfig>;
-      return { voice_enabled: data.voice_enabled === true };
+      return {
+        voice_enabled: data.voice_enabled === true,
+        speak_enabled: data.speak_enabled === true,
+      };
     } catch {
-      return { voice_enabled: false };
+      return { voice_enabled: false, speak_enabled: false };
     }
   },
 

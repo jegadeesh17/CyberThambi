@@ -19,7 +19,7 @@ test.describe("keyless main screen", () => {
   test("AC-33 AC-34 AC-72 loads without a key and reports voice off", async ({ page, request }) => {
     const config = await request.get("/api/config");
     expect(config.status()).toBe(200);
-    expect(await config.json()).toEqual({ voice_enabled: false });
+    expect(await config.json()).toEqual({ voice_enabled: false, speak_enabled: false });
 
     await openMain(page);
     await expect(page.locator("html")).toHaveAttribute("lang", "ta");

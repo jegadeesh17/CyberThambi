@@ -14,9 +14,13 @@ import type { ApiClient, CheckResult, NoticeCode, SpeakResult } from "./types";
 //    through danger, suspicious, not sure, silence (`cant_hear`), two words
 //    (`more_detail`) and a speech failure (`voice_down`).
 //  - `voiceEnabled: false` (the `?voice=off` flag) is keyless mode.
+//  - `speakEnabled: true` (the `?speak=on` flag) turns on the spoken verdict;
+//    it is off by default, as on the shipped server.
 
 export interface MockOptions {
   voiceEnabled?: boolean;
+  /** Spoken verdicts; off unless asked for, and never on without voice. */
+  speakEnabled?: boolean;
   /** Pretend network delay in milliseconds. */
   latencyMs?: number;
 }
@@ -46,6 +50,7 @@ function delay(ms: number): Promise<void> {
 
 export function createMockClient(options: MockOptions = {}): ApiClient {
   const voiceEnabled = options.voiceEnabled ?? true;
+  const speakEnabled = voiceEnabled && (options.speakEnabled ?? false);
   const latencyMs = options.latencyMs ?? 700;
   const chime = makeChimeBase64();
   let recordings = 0;
@@ -57,8 +62,8 @@ export function createMockClient(options: MockOptions = {}): ApiClient {
     }
     const verdict = mockVerdictFor(text);
     let notice: NoticeCode | null = forcedNotice;
-    let audio: string | null = voiceEnabled ? chime : null;
-    if (text.includes("[voice-down]")) {
+    let audio: string | null = speakEnabled ? chime : null;
+    if (speakEnabled && text.includes("[voice-down]")) {
       notice = "voice_down";
       audio = null;
     } else if (wordCount(text) <= 2 && notice === null) {
@@ -70,7 +75,7 @@ export function createMockClient(options: MockOptions = {}): ApiClient {
   return {
     async getConfig() {
       await delay(latencyMs / 4);
-      return { voice_enabled: voiceEnabled };
+      return { voice_enabled: voiceEnabled, speak_enabled: speakEnabled };
     },
 
     async checkText(text) {
@@ -93,7 +98,7 @@ export function createMockClient(options: MockOptions = {}): ApiClient {
 
     async speak(): Promise<SpeakResult> {
       await delay(latencyMs / 2);
-      if (!voiceEnabled) return { audio_base64: null, notice: "no_key" };
+      if (!speakEnabled) return { audio_base64: null, notice: "no_key" };
       return { audio_base64: chime, notice: null };
     },
   };

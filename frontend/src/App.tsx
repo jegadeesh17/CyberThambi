@@ -25,6 +25,8 @@ export function App() {
   );
 
   const [voiceEnabled, setVoiceEnabled] = useState<boolean | null>(null);
+  // Spoken verdicts are off until the server says otherwise.
+  const [speakEnabled, setSpeakEnabled] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [text, setText] = useState("");
   const [heardFromVoice, setHeardFromVoice] = useState(false);
@@ -45,7 +47,9 @@ export function App() {
   useEffect(() => {
     let active = true;
     api.getConfig().then((config) => {
-      if (active) setVoiceEnabled(config.voice_enabled);
+      if (!active) return;
+      setVoiceEnabled(config.voice_enabled);
+      setSpeakEnabled(config.speak_enabled === true);
     });
     return () => {
       active = false;
@@ -59,7 +63,7 @@ export function App() {
         setText(res.heard);
         setHeardFromVoice(fromVoice);
         setCheckId(requestId);
-        setAudio(res.audio_base64);
+        setAudio(speakEnabled ? res.audio_base64 : null);
       } else {
         setResult(null);
         setAudio(null);
@@ -71,6 +75,7 @@ export function App() {
       // Text first. When the response carries no audio, ask for it afterwards.
       const needsSpeech =
         res.verdict !== null &&
+        speakEnabled &&
         res.audio_base64 === null &&
         voiceEnabled === true &&
         res.notice !== "voice_down" &&
@@ -84,7 +89,7 @@ export function App() {
       if (spoken.audio_base64) setAudio(spoken.audio_base64);
       else setNotice((current) => current ?? spoken.notice ?? "voice_down");
     },
-    [api, voiceEnabled],
+    [api, voiceEnabled, speakEnabled],
   );
 
   const begin = () => {

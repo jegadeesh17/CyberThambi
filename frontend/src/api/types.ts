@@ -27,10 +27,12 @@ export interface SpeakResult {
 
 export interface AppConfig {
   voice_enabled: boolean;
+  /** The server speaks verdicts aloud. Absent on an older server, which means false. */
+  speak_enabled: boolean;
 }
 
 export interface ApiClient {
-  /** On failure resolves to `{ voice_enabled: false }`. */
+  /** On failure resolves to `{ voice_enabled: false, speak_enabled: false }`. */
   getConfig(): Promise<AppConfig>;
   /** Multipart field "text". Never rejects. */
   checkText(text: string): Promise<CheckResult>;
