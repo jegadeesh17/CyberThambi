@@ -13,7 +13,7 @@ Why Cyber Thambi is built the way it is: one record per significant decision, ol
 | [ADR-0007](#adr-0007-one-container-for-api-and-frontend) | One container for API and frontend | Accepted | 2026-11-27 |
 | [ADR-0008](#adr-0008-technology-stack) | Technology stack | Accepted | 2026-11-27 |
 | [ADR-0009](#adr-0009-one-pinned-requirementstxt-at-the-repository-root) | One pinned requirements.txt at the repository root | Accepted | 2026-11-27 |
-| [ADR-0010](#adr-0010-spoken-audio-inside-the-check-response-with-a-speak-fallback) | Spoken audio inside the check response, with a speak fallback | Accepted | 2026-11-27 |
+| [ADR-0010](#adr-0010-spoken-audio-inside-the-check-response-with-a-speak-fallback) | Spoken audio inside the check response, with a speak fallback | Superseded in part | 2026-11-27 |
 | [ADR-0011](#adr-0011-whitespace-word-count-for-the-tell-me-more-rule) | Whitespace word count for the tell-me-more rule | Accepted | 2026-11-27 |
 | [ADR-0012](#adr-0012-stem-substring-matching-and-its-false-alarms) | Stem substring matching and its false alarms | Accepted | 2026-11-27 |
 | [ADR-0013](#adr-0013-bundled-noto-sans-tamil-fonts) | Bundled Noto Sans Tamil fonts | Accepted | 2026-11-28 |

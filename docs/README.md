@@ -10,3 +10,4 @@ What Cyber Thambi does, how it is built, and why it is built that way.
 | [../PRODUCT.md](../PRODUCT.md) | Product voice, audience and design principles | when the product direction changes |
 | [../DESIGN.md](../DESIGN.md) | Visual design system: colours, type, spacing, components | when the design system changes |
 | [../CHANGELOG.md](../CHANGELOG.md) | What changed in each release | when a milestone is accepted |
+| [../PRIVACY.md](../PRIVACY.md) | What the app and the WhatsApp contact keep, and what they never store | when data handling changes |

@@ -17,3 +17,9 @@ node_modules/
 # OS
 .DS_Store
 Thumbs.db
+
+# Local tooling output
+.ui-review/
+*.log
+coverage/
+playwright-report/
