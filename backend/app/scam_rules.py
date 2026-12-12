@@ -1,5 +1,6 @@
 """Deterministic Tamil, Tanglish, and English scam cue rules (ADR-0003, ADR-0012)."""
 
+import re
 import unicodedata
 from dataclasses import dataclass
 from types import ModuleType
@@ -20,6 +21,8 @@ _SHORT_STEM_SUFFIXES = frozenset(
 _MAX_SPOKEN_SIGNS = 3
 _MAX_SPOKEN_CHARS = 400
 _MAX_SPECIFIC_ADVICE_LINES = 2
+# The rule id of a real bank alert or OTP text. It is a verdict label, not a cue.
+BANK_NOTICE = "BANK_NOTICE"
 
 
 @dataclass(frozen=True)
@@ -1100,8 +1103,190 @@ def _digital_arrest_pattern(matched_ids: set[str], tokens: list[str], compact: s
     return _has_authority(matched_ids, tokens) and _has_pressure(matched_ids, tokens, compact)
 
 
+# --- Bank notifications ---------------------------------------------------------------------
+# A real bank alert or OTP text is an automatic message that asks for nothing. It reads like a
+# scam to the cues (it names a bank, an account, a payment, an OTP), so it is recognised first and
+# answered with "not sure" and a line to call the number on the card. Every test below is narrow
+# on purpose: a fake alert that asks for something must keep its normal level.
+_TRANSACTION_VERBS = frozenset(
+    {
+        "debited", "credited", "sent", "received", "spent", "withdrawn", "paid", "debit", "credit",
+    }
+)  # fmt: skip
+_ACCOUNT_WORDS = frozenset({"ac", "acct", "account", "card"})
+# "XX1234", "xxxx 1234" and "*4058": the masked tail of an account or card number.
+_ACCOUNT_MASK = re.compile(r"(?:\bx{2,}|\*)\s*\d{3,4}\b", re.IGNORECASE)
+_ALERT_PHRASES: tuple[tuple[str, ...], ...] = (
+    ("ref",), ("txn",), ("transaction", "id"), ("avl", "bal"), ("available", "balance"),
+    ("not", "you"), ("not", "done", "by", "you"),
+)  # fmt: skip
+_TOLL_FREE_PREFIX = "1800"
+_TOLL_FREE_MIN_DIGITS = 8
+_OTP_WORDS = frozenset({"otp", "ஓடிபி"})
+_OTP_CODE_MIN_DIGITS = 4
+_OTP_CODE_MAX_DIGITS = 8
+# Tamil entries match the start of a token, because Tamil suffixes attach to the word.
+_DELIVERY_PHRASES: tuple[tuple[str, ...], ...] = (
+    ("is", "your"), ("is", "the"), ("for", "login"), ("for", "transaction"), ("valid", "for"),
+    ("expires",), ("not", "share"), ("dont", "share"), ("don", "t", "share"), ("never", "share"),
+    ("பகிர", "வேண்டாம்"), ("பகிராதீர்",), ("சொல்ல", "வேண்டாம்"), ("சொல்லாதீர்",),
+)  # fmt: skip
+# Asking for the code, or for anything, is never part of an automatic message. "Share" and "tell"
+# count unless a "not" or "never" comes before them: "do not share" is the bank's own warning.
+_REQUEST_WORDS = frozenset(
+    {
+        "share", "tell", "send", "give", "read", "forward", "provide", "reply",
+        "sollunga", "solunga", "sollu", "kudunga", "kodunga", "anupunga", "anuppunga",
+    }
+)  # fmt: skip
+_REQUEST_TAMIL_STEMS = ("சொல்லு", "கொடுங்க", "அனுப்புங்க", "அனுப்புங்கள்", "பகிருங்க", "பகிரவும்")
+_NEGATION_BEFORE_REQUEST = frozenset({"not", "never", "dont", "cannot", "wont"})
+_FILLERS_BEFORE_REQUEST = frozenset({"or", "and", "nor", "ever", "to", "please", "pls", "kindly"})
+# Tanglish negation follows the verb: "share panna vendam", "sollaadheenga".
+_NEGATION_AFTER_REQUEST = ("vendam", "vendaam", "dheenga", "theenga", "dhinga", "thinga")
+_NEGATION_LOOKAHEAD = 3
+# Stories and asks that no real bank alert carries. The bank pretext itself is allowed: a real
+# alert names the bank.
+_BANK_NOTICE_BLOCKING_ASKS = frozenset(
+    {"ASK_LINK", "ASK_INSTALL", "ASK_REMOTE_APP", "ASK_ID_DETAILS"}
+)
+_BANK_NOTICE_ALLOWED_PRETEXT = "PRETEXT_BANK_KYC"
+_PRETEXT_RULES = frozenset(cue.rule_id for cue in CUES if cue.group == "PRETEXT")
+
+
+def _has_phrase(tokens: list[str], phrase: tuple[str, ...]) -> bool:
+    """True when the phrase's words appear one after another; Tamil words match a token start."""
+    size = len(phrase)
+    for start in range(len(tokens) - size + 1):
+        window = tokens[start : start + size]
+        if all(
+            tok.startswith(word) if not word.isascii() else tok == word
+            for word, tok in zip(phrase, window, strict=True)
+        ):
+            return True
+    return False
+
+
+def _has_any_phrase(tokens: list[str], phrases: tuple[tuple[str, ...], ...]) -> bool:
+    return any(_has_phrase(tokens, phrase) for phrase in phrases)
+
+
+def _is_toll_free(token: str) -> bool:
+    return (
+        token.isdigit()
+        and token.startswith(_TOLL_FREE_PREFIX)
+        and len(token) >= _TOLL_FREE_MIN_DIGITS
+    )
+
+
+def _is_transaction_alert(text: str, tokens: list[str]) -> bool:
+    """A transaction verb, an account or card marker, and a mark of an automatic alert."""
+    if not _TRANSACTION_VERBS.intersection(tokens):
+        return False
+    has_account = (
+        bool(_ACCOUNT_WORDS.intersection(tokens))
+        or _has_phrase(tokens, ("a", "c"))
+        or _ACCOUNT_MASK.search(text) is not None
+    )
+    if not has_account:
+        return False
+    return _has_any_phrase(tokens, _ALERT_PHRASES) or any(_is_toll_free(t) for t in tokens)
+
+
+def _is_otp_delivery(tokens: list[str]) -> bool:
+    """The OTP word, a 4 to 8 digit code, and a phrase that hands the code over or warns."""
+    has_otp_word = bool(_OTP_WORDS.intersection(tokens)) or _has_phrase(
+        tokens, ("one", "time", "password")
+    )
+    has_code = any(
+        t.isdigit() and _OTP_CODE_MIN_DIGITS <= len(t) <= _OTP_CODE_MAX_DIGITS for t in tokens
+    )
+    return has_otp_word and has_code and _has_any_phrase(tokens, _DELIVERY_PHRASES)
+
+
+def _is_request_word(token: str) -> bool:
+    return token in _REQUEST_WORDS or token.startswith(_REQUEST_TAMIL_STEMS)
+
+
+def _asks_to_hand_over(tokens: list[str]) -> bool:
+    """True when the text asks the reader to share, tell, send or give something."""
+    for index, token in enumerate(tokens):
+        if not _is_request_word(token):
+            continue
+        back = index - 1
+        # Skip "or", "to", "ever" and an earlier request word: "do not share or tell anyone".
+        while back >= 0 and (
+            tokens[back] in _FILLERS_BEFORE_REQUEST or _is_request_word(tokens[back])
+        ):
+            back -= 1
+        if back >= 0 and (
+            tokens[back] in _NEGATION_BEFORE_REQUEST
+            or (tokens[back] == "t" and back >= 1 and tokens[back - 1] == "don")
+        ):
+            continue
+        ahead = tokens[index + 1 : index + 1 + _NEGATION_LOOKAHEAD]
+        if any(tok.endswith(_NEGATION_AFTER_REQUEST) for tok in ahead):
+            continue
+        return True
+    return False
+
+
+def _looks_like_bank_notification(text: str, tokens: list[str]) -> bool:
+    """True for a bank transaction alert or an OTP delivery text that asks nothing of the reader."""
+    if not (_is_transaction_alert(text, tokens) or _is_otp_delivery(tokens)):
+        return False
+    return not _asks_to_hand_over(tokens)
+
+
+def _is_bank_notice(matched_ids: set[str], text: str, tokens: list[str]) -> bool:
+    """A bank notification whose cues show no link, app, ID request or other scam story."""
+    if matched_ids & _BANK_NOTICE_BLOCKING_ASKS:
+        return False
+    if (matched_ids & _PRETEXT_RULES) - {_BANK_NOTICE_ALLOWED_PRETEXT}:
+        return False
+    return _looks_like_bank_notification(text, tokens)
+
+
+# Words that say someone contacted the reader by phone ("a man called"), not that the reader will
+# call or is asked to call. Latin words are whole tokens, Tamil words match the start of a token.
+_CALL_WORDS = frozenset({"called", "rang", "phoned", "caller", "kooptanga", "koopttanga"})
+_CALL_LEAD_INS = frozenset({"is", "was", "are", "were", "keeps", "kept", "been"})
+_CALL_NOUN_LEAD_INS = frozenset({"got", "had", "received", "a"})
+_TANGLISH_CALL_FOLLOWERS = ("panni", "pannanga", "pannaanga", "vandhuchu", "vanthuchu")
+_TANGLISH_PHONE_FOLLOWERS = ("panni", "pannanga")
+_TAMIL_CALL_STEMS = ("அழைத்", "அழைப்பு", "கூப்பிட்")
+_TAMIL_CALL_NOUNS = ("கால்", "போன்")
+_TAMIL_CALL_FOLLOWERS = ("பண்ணி", "பண்ணாங்க", "வந்தது", "வந்துச்சு")
+_TAMIL_CALL_LOCATIVES = ("போன்ல", "கால்ல")
+
+
+def _has_call_word(tokens: list[str]) -> bool:
+    """True when the text says a call or phone contact happened to the reader."""
+    for index, tok in enumerate(tokens):
+        before = tokens[index - 1] if index else ""
+        after = tokens[index + 1] if index + 1 < len(tokens) else ""
+        if tok in _CALL_WORDS or tok.startswith(_TAMIL_CALL_STEMS):
+            return True
+        if tok == "calling" and (before in _CALL_LEAD_INS or after == "me"):
+            return True
+        if tok == "call" and (
+            before in _CALL_NOUN_LEAD_INS or after.startswith(_TANGLISH_CALL_FOLLOWERS)
+        ):
+            return True
+        if tok == "phone" and after.startswith(_TANGLISH_PHONE_FOLLOWERS):
+            return True
+        if tok.startswith(_TAMIL_CALL_LOCATIVES):
+            return True
+        if tok.startswith(_TAMIL_CALL_NOUNS) and after.startswith(_TAMIL_CALL_FOLLOWERS):
+            return True
+    return False
+
+
 def _pick_level(
-    matched_ids: set[str], matched_groups: set[Group], digital_arrest_pattern: bool = False
+    matched_ids: set[str],
+    matched_groups: set[Group],
+    digital_arrest_pattern: bool = False,
+    caller_asks_otp: bool = False,
 ) -> Level:
     if not matched_ids:
         return "not_sure"
@@ -1109,7 +1294,7 @@ def _pick_level(
         return "danger"
     if "ASK" in matched_groups and ("PRETEXT" in matched_groups or "PRESSURE" in matched_groups):
         return "danger"
-    if digital_arrest_pattern:
+    if digital_arrest_pattern or caller_asks_otp:
         return "danger"
     return "suspicious"
 
@@ -1123,6 +1308,8 @@ def advice_lines(level: str, rule_ids: tuple[str, ...], texts: ModuleType) -> tu
     """
     closing = (texts.CALL_FAMILY_LINE, texts.CALL_1930_LINE)
     if level == "not_sure":
+        if rule_ids == (BANK_NOTICE,):
+            return (texts.ADVICE_BY_RULE[BANK_NOTICE], *closing)
         return (texts.NOT_SURE_LINE, *closing)
     specific = tuple(
         texts.ADVICE_BY_RULE[rule_id] for rule_id in rule_ids if rule_id in texts.ADVICE_BY_RULE
@@ -1177,8 +1364,16 @@ def check(text: str) -> Verdict:
             matched_groups.add(cue.group)
 
     ids = set(matched_ids)
-    level = _pick_level(ids, matched_groups, _digital_arrest_pattern(ids, tokens, compact))
-    rule_ids = tuple(matched_ids)
+    call_word = _has_call_word(tokens)
+    if not call_word and _is_bank_notice(ids, text, tokens):
+        level: Level = "not_sure"
+        rule_ids: tuple[str, ...] = (BANK_NOTICE,)
+    else:
+        caller_asks_otp = "ASK_OTP" in ids and call_word
+        level = _pick_level(
+            ids, matched_groups, _digital_arrest_pattern(ids, tokens, compact), caller_asks_otp
+        )
+        rule_ids = tuple(matched_ids)
     signs = tuple(texts_ta.SIGNS[rule_id] for rule_id in rule_ids)
     headline_ta = texts_ta.HEADLINES[level]
     advice_ta = _build_advice(level, rule_ids)

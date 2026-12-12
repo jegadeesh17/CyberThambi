@@ -1287,3 +1287,16 @@ def test_unpaid_bill_text_gets_no_already_paid_steps() -> None:
     body = str(wa.calls[0][1][1])
     assert texts_en.WA_ALREADY_PAID not in body
     assert texts_ta.WA_ALREADY_PAID not in body
+
+
+def test_bank_alert_that_says_money_was_sent_gets_no_urgent_steps() -> None:
+    text = "Sent Rs.265.00 From HDFC Bank A/C *4058 Ref 671291871923 Not You? Call 18002586161"
+    verdict = scam_rules.check(text)
+    assert verdict.rule_ids == ("BANK_NOTICE",)
+    assert scam_rules.payment_made(text)
+    assert texts_ta.WA_ALREADY_PAID not in whatsapp_bot.format_reply(verdict, text, None)
+    assert texts_en.WA_ALREADY_PAID not in whatsapp_bot.format_reply(verdict, text, None, lang="en")
+    wa, _ = _run_text(text, spoken_reply=False)
+    body = str(wa.calls[0][1][1])
+    assert texts_ta.WA_ALREADY_PAID not in body
+    assert texts_en.SIGNS["BANK_NOTICE"] in body

@@ -21,6 +21,7 @@ SIGNS: dict[str, str] = {
     "PRESSURE_STAY_ON_CALL": "Not letting you hang up the phone",
     "PRESSURE_SECRET": "Telling you not to tell anyone",
     "PRESSURE_THREAT": "Threat of arrest or account block",
+    "BANK_NOTICE": "Looks like an automatic message from your bank",
 }
 
 HEADLINES: dict[str, str] = {
@@ -46,6 +47,10 @@ ADVICE_BY_RULE: dict[str, str] = {
     "ASK_REMOTE_APP": "Do not install screen-sharing apps like AnyDesk. Never share your screen.",
     "ASK_LINK": "Do not open the link. Delete the message.",
     "ASK_ID_DETAILS": "Do not share your Aadhaar, PAN or bank details.",
+    "BANK_NOTICE": (
+        "If you did not make this payment or ask for this OTP, call the number on the back of "
+        "your card or passbook, not a number in the message."
+    ),
 }
 NEXT_STEP_LINE = "If they next ask for money, an OTP or an app, do not do it."
 
