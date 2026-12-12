@@ -965,3 +965,122 @@ def test_caller_context_beats_the_bank_notice_rule() -> None:
 def test_a_plain_otp_sms_without_a_caller_stays_a_bank_notice() -> None:
     verdict = scam_rules.check("Your OTP is 482913. Do not share it with anyone")
     assert verdict.rule_ids == ("BANK_NOTICE",)
+
+
+# --- Scams styled as bank alerts keep at least their normal level ---------------------------
+
+_LEVEL_ORDER = {"not_sure": 0, "suspicious": 1, "danger": 2}
+
+ALERT_STYLED_SCAMS = [
+    (
+        "Rs 20000 credited to your account XX1234 by mistake ref 1234, "
+        "transfer it back immediately",
+        "danger",
+    ),
+    (
+        "Rs 20000 credited to your account XX1234 by mistake ref 1234, "
+        "kindly pay back the amount via UPI to 9876543210",
+        "suspicious",
+    ),
+    (
+        "Rs 20000 credited to your account XX1234 by mistake. Ref 12345. "
+        "Please return the money to 9876543210",
+        "not_sure",
+    ),
+    (
+        "Rs 2500 debited from A/c XX1234 ref 12. Pay Rs 99 penalty now to 9876543210 "
+        "or account freeze",
+        "danger",
+    ),
+    (
+        "482913 is your OTP for login. Our bank officer will call you, "
+        "please confirm the OTP to him",
+        "danger",
+    ),
+    ("Your OTP is 482913. Do not share with anyone except our bank executive", "danger"),
+    (
+        "Dear customer 482913 is your OTP. Do not share. Our officer will call you to confirm it",
+        "suspicious",
+    ),
+    (
+        "Your SBI account XX1234 debited Rs 10 ref 33. KYC expired, account will be blocked "
+        "in 24 hours, update immediately",
+        "suspicious",
+    ),
+    (
+        "Rs 5000 debited from A/c XX1234. Not you? Call 9876543210 immediately or your account "
+        "will be blocked",
+        "suspicious",
+    ),
+    (
+        "Rs 10000 sent from your A/c XX4321 ref 22. If not you, call customer care 9876543210 "
+        "urgently, do not tell anyone",
+        "suspicious",
+    ),
+    (
+        "Rs 49999 debited from your card XX4058 ref 998. To cancel, call 9876543210 "
+        "and say the OTP",
+        "suspicious",
+    ),
+    (
+        "Your a/c XX1234 will be blocked today, KYC pending. Rs 1 debited ref 4455. "
+        "Call 9876543210",
+        "suspicious",
+    ),
+]
+
+
+@pytest.mark.parametrize(("text", "base_level"), ALERT_STYLED_SCAMS)
+def test_a_scam_styled_as_a_bank_alert_is_not_a_bank_notice(text: str, base_level: str) -> None:
+    verdict = scam_rules.check(text)
+    assert "BANK_NOTICE" not in verdict.rule_ids
+    assert _LEVEL_ORDER[verdict.level] >= _LEVEL_ORDER[base_level]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Rs 500 debited from your A/c XX1234 ref 12. Do not transfer money to anyone",
+        "482913 is your OTP. Do not say it to anyone",
+    ],
+)
+def test_a_negated_transfer_or_pay_warning_does_not_block_a_bank_notice(text: str) -> None:
+    assert scam_rules.check(text).rule_ids == ("BANK_NOTICE",)
+
+
+# --- Caller rule edge cases -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "போன்ல OTP வரலை",
+        "Amma call panni sonnanga OTP yaarukum sollaadhe nu",
+        "அம்மா போன் பண்ணி OTP யாருக்கும் சொல்லாதே என்றார்",
+        "Someone called and said do not share the OTP with anyone",
+        "அழைப்பு வந்தது, OTP யாருக்கும் சொல்ல வேண்டாம் என்றார்கள்",
+        "A man called and told me never share your OTP",
+        "I called customer care about my OTP",
+        "customer care ku call panni kettaen OTP vara illai",
+        "naan call panni OTP kettaen",
+        "I rang customer care and asked about the OTP",
+    ],
+)
+def test_the_caller_rule_does_not_fire_on_a_warning_or_my_own_call(text: str) -> None:
+    assert scam_rules.check(text).level != "danger"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "போன்ல OTP கேட்டாங்க",
+        "phone la OTP ketta anga, call panni",
+        "Someone called me and asked the OTP",
+        "he called me and wanted my OTP",
+        "a man called me, asked for OTP",
+        "they rang me and asked OTP",
+    ],
+)
+def test_the_caller_rule_still_fires_on_an_incoming_call_asking_for_otp(text: str) -> None:
+    assert scam_rules.check(text).level == "danger"
+

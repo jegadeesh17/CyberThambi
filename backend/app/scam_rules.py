@@ -1136,6 +1136,7 @@ _DELIVERY_PHRASES: tuple[tuple[str, ...], ...] = (
 _REQUEST_WORDS = frozenset(
     {
         "share", "tell", "send", "give", "read", "forward", "provide", "reply",
+        "return", "repay", "transfer", "pay", "say",
         "sollunga", "solunga", "sollu", "kudunga", "kodunga", "anupunga", "anuppunga",
     }
 )  # fmt: skip
@@ -1145,6 +1146,13 @@ _FILLERS_BEFORE_REQUEST = frozenset({"or", "and", "nor", "ever", "to", "please",
 # Tanglish negation follows the verb: "share panna vendam", "sollaadheenga".
 _NEGATION_AFTER_REQUEST = ("vendam", "vendaam", "dheenga", "theenga", "dhinga", "thinga")
 _NEGATION_LOOKAHEAD = 3
+# A real alert has no one to speak to and no reason to hurry or hide: these cues, a staff word, or
+# the KYC story together with urgency mean a person or a scam is behind the message.
+_BANK_NOTICE_BLOCKING_PRESSURE = frozenset(
+    {"PRESSURE_THREAT", "PRESSURE_SECRET", "PRESSURE_STAY_ON_CALL"}
+)
+_STAFF_WORDS = frozenset({"executive", "officer", "agent", "representative", "staff"})
+_KYC_WORD = "kyc"
 # Stories and asks that no real bank alert carries. The bank pretext itself is allowed: a real
 # alert names the bank.
 _BANK_NOTICE_BLOCKING_ASKS = frozenset(
@@ -1208,8 +1216,9 @@ def _is_request_word(token: str) -> bool:
     return token in _REQUEST_WORDS or token.startswith(_REQUEST_TAMIL_STEMS)
 
 
-def _asks_to_hand_over(tokens: list[str]) -> bool:
-    """True when the text asks the reader to share, tell, send or give something."""
+def _request_flags(tokens: list[str]) -> tuple[bool, bool]:
+    """Return (asked, warned): a request word with no negation, and one that is negated."""
+    asked = warned = False
     for index, token in enumerate(tokens):
         if not _is_request_word(token):
             continue
@@ -1223,12 +1232,19 @@ def _asks_to_hand_over(tokens: list[str]) -> bool:
             tokens[back] in _NEGATION_BEFORE_REQUEST
             or (tokens[back] == "t" and back >= 1 and tokens[back - 1] == "don")
         ):
+            warned = True
             continue
         ahead = tokens[index + 1 : index + 1 + _NEGATION_LOOKAHEAD]
         if any(tok.endswith(_NEGATION_AFTER_REQUEST) for tok in ahead):
+            warned = True
             continue
-        return True
-    return False
+        asked = True
+    return asked, warned
+
+
+def _asks_to_hand_over(tokens: list[str]) -> bool:
+    """True when the text asks the reader to share, tell, send or give something."""
+    return _request_flags(tokens)[0]
 
 
 def _looks_like_bank_notification(text: str, tokens: list[str]) -> bool:
@@ -1244,6 +1260,16 @@ def _is_bank_notice(matched_ids: set[str], text: str, tokens: list[str]) -> bool
         return False
     if (matched_ids & _PRETEXT_RULES) - {_BANK_NOTICE_ALLOWED_PRETEXT}:
         return False
+    blocking_pressure = matched_ids & _BANK_NOTICE_BLOCKING_PRESSURE
+    # An OTP text's own "never tell anyone" warning is the secrecy cue: not held against it.
+    if _is_otp_delivery(tokens) and not _is_transaction_alert(text, tokens):
+        blocking_pressure = blocking_pressure - {"PRESSURE_SECRET"}
+    if blocking_pressure:
+        return False
+    if _STAFF_WORDS.intersection(tokens) or _KYC_WORD in tokens:
+        return False
+    if {"PRESSURE_URGENT", _BANK_NOTICE_ALLOWED_PRETEXT} <= matched_ids:
+        return False
     return _looks_like_bank_notification(text, tokens)
 
 
@@ -1258,6 +1284,37 @@ _TAMIL_CALL_STEMS = ("அழைத்", "அழைப்பு", "கூப்�
 _TAMIL_CALL_NOUNS = ("கால்", "போன்")
 _TAMIL_CALL_FOLLOWERS = ("பண்ணி", "பண்ணாங்க", "வந்தது", "வந்துச்சு")
 _TAMIL_CALL_LOCATIVES = ("போன்ல", "கால்ல")
+# "On the phone" names a call only when someone asked for something there: "போன்ல OTP வரலை" is
+# about a code that did not arrive.
+_ASK_VERB_STARTS = ("கேட்", "ket", "kaet", "ask", "want", "வேணும்", "வேண்டும்")
+# The reader made the call: "I called", "naan call panni ... kettaen". Not a caller asking.
+_FIRST_PERSON_WORDS = frozenset({"i", "naan", "nan", "நான்"})
+_FIRST_PERSON_ASKED = frozenset({"kettaen", "ketten", "kettean", "kaettaen", "கேட்டேன்"})
+_OUTGOING_LOOKAHEAD = 4
+# Tanglish and Tamil "do not tell": "yaarukum sollaadhe", "solla vendam", "சொல்லாதே".
+_WARNING_STARTS = ("sollaadh", "sollath", "sollaath", "சொல்லாத", "பகிராத")
+_WARNING_PHRASES: tuple[tuple[str, ...], ...] = (
+    ("solla", "vendam"), ("solla", "vendaam"), ("சொல்ல", "வேண்டாம்"), ("பகிர", "வேண்டாம்"),
+)  # fmt: skip
+
+
+def _is_outgoing_call(tokens: list[str], index: int) -> bool:
+    """True when the reader made the call: "I called", "naan call panni", "call panni kettaen"."""
+    if index and tokens[index - 1] in _FIRST_PERSON_WORDS:
+        return True
+    ahead = tokens[index + 1 : index + 1 + _OUTGOING_LOOKAHEAD]
+    return any(tok in _FIRST_PERSON_ASKED for tok in ahead)
+
+
+def _is_otp_warning_only(tokens: list[str]) -> bool:
+    """True when the OTP is only named in a "do not tell anyone" warning, with no ask."""
+    asked, warned = _request_flags(tokens)
+    warned = (
+        warned
+        or any(tok.startswith(_WARNING_STARTS) for tok in tokens)
+        or _has_any_phrase(tokens, _WARNING_PHRASES)
+    )
+    return warned and not asked and not any(tok.startswith(_ASK_VERB_STARTS) for tok in tokens)
 
 
 def _has_call_word(tokens: list[str]) -> bool:
@@ -1265,6 +1322,8 @@ def _has_call_word(tokens: list[str]) -> bool:
     for index, tok in enumerate(tokens):
         before = tokens[index - 1] if index else ""
         after = tokens[index + 1] if index + 1 < len(tokens) else ""
+        if tok in _CALL_WORDS and _is_outgoing_call(tokens, index):
+            continue
         if tok in _CALL_WORDS or tok.startswith(_TAMIL_CALL_STEMS):
             return True
         if tok == "calling" and (before in _CALL_LEAD_INS or after == "me"):
@@ -1272,11 +1331,15 @@ def _has_call_word(tokens: list[str]) -> bool:
         if tok == "call" and (
             before in _CALL_NOUN_LEAD_INS or after.startswith(_TANGLISH_CALL_FOLLOWERS)
         ):
+            if after.startswith(_TANGLISH_CALL_FOLLOWERS) and _is_outgoing_call(tokens, index):
+                continue
             return True
         if tok == "phone" and after.startswith(_TANGLISH_PHONE_FOLLOWERS):
             return True
         if tok.startswith(_TAMIL_CALL_LOCATIVES):
-            return True
+            if any(later.startswith(_ASK_VERB_STARTS) for later in tokens[index + 1 :]):
+                return True
+            continue
         if tok.startswith(_TAMIL_CALL_NOUNS) and after.startswith(_TAMIL_CALL_FOLLOWERS):
             return True
     return False
@@ -1369,7 +1432,7 @@ def check(text: str) -> Verdict:
         level: Level = "not_sure"
         rule_ids: tuple[str, ...] = (BANK_NOTICE,)
     else:
-        caller_asks_otp = "ASK_OTP" in ids and call_word
+        caller_asks_otp = "ASK_OTP" in ids and call_word and not _is_otp_warning_only(tokens)
         level = _pick_level(
             ids, matched_groups, _digital_arrest_pattern(ids, tokens, compact), caller_asks_otp
         )
