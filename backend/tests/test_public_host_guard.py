@@ -68,3 +68,54 @@ def test_custom_public_host_suffix_is_honoured(client: TestClient) -> None:
     )
     assert client.get("/api/health", headers={"Host": "a.tunnel.example"}).status_code == 404
     assert client.get("/api/health", headers={"Host": TUNNEL_HOST}).status_code == 200
+
+
+def test_lookalike_domain_is_not_treated_as_public(client: TestClient) -> None:
+    resp = client.get("/api/health", headers={"Host": "notrycloudflare.com"})
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
+
+
+def test_bare_suffix_domain_is_blocked(client: TestClient) -> None:
+    resp = client.get("/api/health", headers={"Host": "trycloudflare.com"})
+    assert resp.status_code == 404
+    assert resp.json() == {"error": "not_found"}
+
+
+def test_tunnel_host_blocks_paths_that_only_start_with_the_webhook_path(
+    client: TestClient,
+) -> None:
+    resp = client.get("/api/whatsapp/webhook/extra", headers={"Host": TUNNEL_HOST})
+    assert resp.status_code == 404
+    assert resp.json() == {"error": "not_found"}
+
+
+def test_suffix_with_leading_dot_still_blocks_subdomains(client: TestClient) -> None:
+    main.app.dependency_overrides[get_settings] = lambda: Settings(
+        public_host_suffixes=(".tunnel.example",)
+    )
+    resp = client.get("/api/health", headers={"Host": "a.tunnel.example"})
+    assert resp.status_code == 404
+    assert resp.json() == {"error": "not_found"}
+
+
+def test_hosted_domain_suffix_blocks_app_but_reaches_webhook_handler(
+    client: TestClient,
+) -> None:
+    main.app.dependency_overrides[get_settings] = lambda: Settings(
+        whatsapp_access_token="wa-token",
+        whatsapp_phone_number_id="123456",
+        whatsapp_verify_token="verify-secret",
+        whatsapp_app_secret="app-secret",
+        public_host_suffixes=("onrender.com",),
+    )
+    headers = {"Host": "cyber-thambi.onrender.com"}
+
+    health = client.get("/api/health", headers=headers)
+    assert health.status_code == 404
+    assert health.json() == {"error": "not_found"}
+
+    # No handshake parameters: the handler itself rejects the missing verify token.
+    webhook = client.get("/api/whatsapp/webhook", headers=headers)
+    assert webhook.status_code == 403
+    assert "not_found" not in webhook.text

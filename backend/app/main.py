@@ -248,7 +248,10 @@ WEBHOOK_PATH = "/api/whatsapp/webhook"
 
 
 class PublicHostGuardMiddleware:
-    """Serves only the WhatsApp webhook when a request arrives through a public tunnel host."""
+    """Serves only the exact WhatsApp webhook path when a request arrives through a public host.
+
+    A host is public when it equals a configured suffix domain or is a subdomain of it.
+    """
 
     def __init__(self, app: Any) -> None:
         self.app = app
@@ -263,6 +266,12 @@ class PublicHostGuardMiddleware:
                 return host
         return ""
 
+    @staticmethod
+    def _matches_suffix(host: str, suffix: str) -> bool:
+        """True when host is the suffix domain itself or one of its subdomains."""
+        domain = suffix.lower().lstrip(".")
+        return host == domain or host.endswith("." + domain)
+
     async def __call__(
         self,
         scope: dict[str, Any],
@@ -276,8 +285,8 @@ class PublicHostGuardMiddleware:
         provider = app.dependency_overrides.get(get_settings, get_settings)
         suffixes = tuple(provider().public_host_suffixes)
         host = self._host(scope)
-        is_public = bool(host) and any(host.endswith(suffix.lower()) for suffix in suffixes)
-        if is_public and not str(scope.get("path", "")).startswith(WEBHOOK_PATH):
+        is_public = bool(host) and any(self._matches_suffix(host, suffix) for suffix in suffixes)
+        if is_public and scope.get("path", "") != WEBHOOK_PATH:
             if scope["type"] == "http":
                 response = JSONResponse(status_code=404, content={"error": "not_found"})
                 await response(scope, receive, send)
