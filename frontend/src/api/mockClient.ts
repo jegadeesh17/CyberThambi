@@ -98,7 +98,8 @@ export function createMockClient(options: MockOptions = {}): ApiClient {
 
     async speak(): Promise<SpeakResult> {
       await delay(latencyMs / 2);
-      if (!speakEnabled) return { audio_base64: null, notice: "no_key" };
+      if (!voiceEnabled) return { audio_base64: null, notice: "no_key" };
+      if (!speakEnabled) return { audio_base64: null, notice: null };
       return { audio_base64: chime, notice: null };
     },
   };

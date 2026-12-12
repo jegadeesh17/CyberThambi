@@ -63,6 +63,7 @@ describe("mock client", () => {
     const result = await client.checkText("CBI digital arrest anuppunga");
     expect(result.audio_base64).toBeNull();
     expect(result.notice).toBeNull();
+    expect((await client.speak("x")).notice).toBeNull();
   });
 
   it("returns audio and reports speak_enabled when speaking is switched on", async () => {
