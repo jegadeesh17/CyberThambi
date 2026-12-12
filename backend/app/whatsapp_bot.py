@@ -13,7 +13,9 @@ from app.whatsapp_client import WhatsAppClient, WhatsAppError
 
 logger = logging.getLogger("cyber_thambi")
 
-IncomingKind = Literal["audio", "text", "other"]
+IncomingKind = Literal["audio", "text", "image_or_doc", "ignore", "other"]
+
+_MEDIA_FILE_TYPES = frozenset({"image", "document", "video"})
 
 _MAX_HEARD_EXCERPT_CHARS = 300
 
@@ -77,6 +79,12 @@ def _parse_single_message(raw: object) -> Incoming | None:
                 text=text_obj["body"],
             )
         return Incoming(message_id=message_id, from_number=from_number, kind="other")
+
+    if msg_type in _MEDIA_FILE_TYPES:
+        return Incoming(message_id=message_id, from_number=from_number, kind="image_or_doc")
+
+    if msg_type == "reaction":
+        return Incoming(message_id=message_id, from_number=from_number, kind="ignore")
 
     return Incoming(message_id=message_id, from_number=from_number, kind="other")
 
@@ -274,7 +282,17 @@ async def handle_incoming(
     notice: str | None = None
 
     try:
+        if msg.kind == "ignore":
+            notice = "ignored"
+            return
+
+        if msg.kind == "image_or_doc":
+            notice = "media_type"
+            await wa.send_text(msg.from_number, texts_ta.WA_MEDIA_TYPE_IT)
+            return
+
         if msg.kind == "other":
+            notice = "unsupported"
             await wa.send_text(msg.from_number, texts_ta.WA_UNSUPPORTED)
             return
 

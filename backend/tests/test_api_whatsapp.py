@@ -141,6 +141,60 @@ def test_whatsapp_post_valid_signature_schedules_handling_and_deduplicates(
     assert len(wa.calls) == 4
 
 
+def _typed_payload(message_id: str, msg_type: str, body: dict[str, object]) -> bytes:
+    payload = {
+        "object": "whatsapp_business_account",
+        "entry": [
+            {
+                "changes": [
+                    {
+                        "value": {
+                            "messages": [
+                                {
+                                    "id": message_id,
+                                    "from": "919876543210",
+                                    "type": msg_type,
+                                    msg_type: body,
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        ],
+    }
+    return json.dumps(payload).encode("utf-8")
+
+
+def test_whatsapp_post_reaction_sends_nothing_and_image_gets_type_it_message_once(
+    client: TestClient,
+) -> None:
+    wa = FakeWhatsAppClient()
+    transcriber = FakeTranscriber("unused")
+    main.app.dependency_overrides[get_settings] = _wa_settings
+    main.app.dependency_overrides[get_transcriber] = lambda: transcriber
+    main.app.dependency_overrides[get_whatsapp_synthesizer] = lambda: FakeSynthesizer(b"ID3mp3")
+    main.app.dependency_overrides[get_whatsapp_client] = lambda: wa
+
+    reaction = _typed_payload(
+        "wamid.200", "reaction", {"message_id": "wamid.1", "emoji": "\U0001f44d"}
+    )
+    resp = client.post(
+        "/api/whatsapp/webhook", content=reaction, headers={"X-Hub-Signature-256": _sign(reaction)}
+    )
+    assert resp.status_code == 200
+    assert wa.calls == []
+    assert transcriber.calls == []
+
+    image = _typed_payload("wamid.201", "image", {"id": "img-1", "mime_type": "image/jpeg"})
+    headers = {"X-Hub-Signature-256": _sign(image)}
+    for _ in range(2):
+        resp = client.post("/api/whatsapp/webhook", content=image, headers=headers)
+        assert resp.status_code == 200
+    # The repeated delivery of the same message id is processed only once.
+    assert wa.calls == [("send_text", ("919876543210", texts_ta.WA_MEDIA_TYPE_IT))]
+
+
 def test_whatsapp_post_bad_or_missing_signature_returns_403_with_no_calls(
     client: TestClient,
 ) -> None:

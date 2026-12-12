@@ -74,7 +74,7 @@ def test_parse_messages_handles_real_payload_statuses_and_garbage() -> None:
         whatsapp_bot.Incoming(
             message_id="wamid.img1",
             from_number="919876543212",
-            kind="other",
+            kind="image_or_doc",
             text="",
             media_id="",
             mime="",
@@ -260,6 +260,89 @@ def test_handle_incoming_other_kind_and_swallows_whatsapp_errors() -> None:
 
     wa_broken = FakeWhatsAppClient(send_text_error=WhatsAppError("wa_send_text_http_500"))
     asyncio.run(whatsapp_bot.handle_incoming(other_msg, settings, disabled, disabled, wa_broken))
+
+
+def _parse_one(msg_type: str, body: dict[str, object] | None = None) -> whatsapp_bot.Incoming:
+    raw: dict[str, object] = {"id": "wamid.x", "from": "919876543210", "type": msg_type}
+    if body is not None:
+        raw[msg_type] = body
+    payload = {"entry": [{"changes": [{"value": {"messages": [raw]}}]}]}
+    parsed = whatsapp_bot.parse_messages(payload)
+    assert len(parsed) == 1
+    return parsed[0]
+
+
+@pytest.mark.parametrize("msg_type", ["image", "document", "video"])
+def test_image_document_and_video_parse_as_image_or_doc(msg_type: str) -> None:
+    assert _parse_one(msg_type, {"id": "m1"}).kind == "image_or_doc"
+
+
+def test_reaction_parses_as_ignore() -> None:
+    assert _parse_one("reaction", {"message_id": "wamid.y", "emoji": "\U0001f44d"}).kind == "ignore"
+
+
+@pytest.mark.parametrize("msg_type", ["sticker", "location", "contacts", "interactive", "button"])
+def test_sticker_location_contacts_and_other_types_parse_as_other(msg_type: str) -> None:
+    assert _parse_one(msg_type, {}).kind == "other"
+
+
+def _run_kind(kind: str, wa: FakeWhatsAppClient) -> None:
+    settings = Settings(sarvam_api_key="live-key")
+    transcriber = FakeTranscriber("should not be used")
+    msg = whatsapp_bot.Incoming("wamid.k", "919876543210", kind)  # type: ignore[arg-type]
+    asyncio.run(
+        whatsapp_bot.handle_incoming(msg, settings, transcriber, FakeSynthesizer(b"mp3"), wa)
+    )
+    assert transcriber.calls == []
+
+
+def test_reaction_gets_no_message_no_download_and_no_transcription() -> None:
+    wa = FakeWhatsAppClient()
+    _run_kind("ignore", wa)
+    assert wa.calls == []
+
+
+@pytest.mark.parametrize("msg_type", ["image", "document", "video"])
+def test_image_document_and_video_get_the_type_or_say_it_message(msg_type: str) -> None:
+    wa = FakeWhatsAppClient()
+    msg = _parse_one(msg_type, {"id": "m1"})
+    settings = Settings(sarvam_api_key="live-key")
+    transcriber = FakeTranscriber("should not be used")
+    asyncio.run(
+        whatsapp_bot.handle_incoming(msg, settings, transcriber, FakeSynthesizer(b"mp3"), wa)
+    )
+    assert wa.calls == [("send_text", ("919876543210", texts_ta.WA_MEDIA_TYPE_IT))]
+    assert transcriber.calls == []
+
+
+def test_sticker_still_gets_the_unsupported_message() -> None:
+    wa = FakeWhatsAppClient()
+    msg = _parse_one("sticker", {"id": "s1"})
+    disabled = DisabledSpeech()
+    asyncio.run(whatsapp_bot.handle_incoming(msg, Settings(), disabled, disabled, wa))
+    assert wa.calls == [("send_text", ("919876543210", texts_ta.WA_UNSUPPORTED))]
+
+
+def test_media_type_text_is_tamil_and_has_no_safe_word() -> None:
+    text = texts_ta.WA_MEDIA_TYPE_IT
+    assert any("஀" <= ch <= "௿" for ch in text)
+    assert text != texts_ta.WA_UNSUPPORTED
+    assert not any(word in text.lower() for word in FORBIDDEN_SAFE_WORDS)
+
+
+def test_ignored_media_and_unsupported_kinds_log_a_reason_code_only(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    _run_kind("ignore", FakeWhatsAppClient())
+    _run_kind("image_or_doc", FakeWhatsAppClient())
+    _run_kind("other", FakeWhatsAppClient())
+    logs = [r.getMessage() for r in caplog.records if "channel=whatsapp" in r.getMessage()]
+    assert len(logs) == 3
+    assert "kind=ignore" in logs[0] and "notice=ignored" in logs[0]
+    assert "kind=image_or_doc" in logs[1] and "notice=media_type" in logs[1]
+    assert "kind=other" in logs[2] and "notice=unsupported" in logs[2]
+    assert all("919876543210" not in line and "wamid" not in line for line in logs)
 
 
 def test_handle_incoming_download_media_failure_sends_voice_down() -> None:
