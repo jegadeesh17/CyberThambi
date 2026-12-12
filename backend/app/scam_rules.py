@@ -1101,8 +1101,9 @@ def _digital_arrest_pattern(matched_ids: set[str], tokens: list[str], compact: s
 
 
 # --- A caller asks for an OTP ---------------------------------------------------------------
-# Request words, with their negations, tell a real "do not share" warning from an ask. "Share"
-# and "tell" count unless a "not" or "never" comes before them.
+# Request words, with their negations, tell a real "do not share" warning from an ask. Any of
+# them (share, tell, send, pay, transfer and so on) counts as a request unless a "not" or
+# "never" comes before it or a Tanglish negation follows it; see _request_flags.
 _REQUEST_WORDS = frozenset(
     {
         "share", "tell", "send", "give", "read", "forward", "provide", "reply",
