@@ -362,6 +362,25 @@ async def read_config(
     )
 
 
+async def _timed_speech[T](
+    call: Awaitable[T], timeout_s: float
+) -> tuple[T | None, Literal["no_key", "voice_down"] | None, int]:
+    """Await a speech call under a timeout and report how long it took.
+
+    Returns (result, notice, elapsed_ms). A missing API key gives notice "no_key"
+    and any other speech failure or timeout gives "voice_down"; the result is
+    None in both cases.
+    """
+    start = time.monotonic()
+    try:
+        result = await asyncio.wait_for(call, timeout=timeout_s)
+    except SpeechDisabled:
+        return None, "no_key", int((time.monotonic() - start) * 1000)
+    except (SpeechError, TimeoutError):
+        return None, "voice_down", int((time.monotonic() - start) * 1000)
+    return result, None, int((time.monotonic() - start) * 1000)
+
+
 async def _synthesize_inline(
     verdict: scam_rules.Verdict,
     settings: Settings,
@@ -370,20 +389,14 @@ async def _synthesize_inline(
     if not (settings.spoken_reply and settings.inline_tts and settings.voice_enabled):
         return None, False, 0
 
-    tts_start = time.monotonic()
-    try:
-        audio_bytes = await asyncio.wait_for(
-            synthesizer.synthesize(verdict.spoken_ta),
-            timeout=settings.tts_timeout_s,
-        )
-    except SpeechDisabled:
-        tts_ms = int((time.monotonic() - tts_start) * 1000)
+    audio_bytes, speech_notice, tts_ms = await _timed_speech(
+        synthesizer.synthesize(verdict.spoken_ta), settings.tts_timeout_s
+    )
+    if speech_notice == "no_key":
         return None, False, tts_ms
-    except (SpeechError, TimeoutError):
-        tts_ms = int((time.monotonic() - tts_start) * 1000)
+    if speech_notice == "voice_down":
         return None, True, tts_ms
-
-    tts_ms = int((time.monotonic() - tts_start) * 1000)
+    assert audio_bytes is not None
     return base64.b64encode(audio_bytes).decode("ascii"), False, tts_ms
 
 
@@ -443,40 +456,23 @@ async def check_message(
         if len(audio_bytes) > settings.max_audio_bytes:
             return _error_response(413, "audio_too_large")
 
-        stt_start = time.monotonic()
-        try:
-            transcript = await asyncio.wait_for(
-                transcriber.transcribe(audio_bytes, mime),
-                timeout=settings.stt_timeout_s,
-            )
-        except SpeechDisabled:
-            stt_ms = int((time.monotonic() - stt_start) * 1000)
+        transcript, stt_notice, stt_ms = await _timed_speech(
+            transcriber.transcribe(audio_bytes, mime), settings.stt_timeout_s
+        )
+        if stt_notice is not None:
             total_ms = int((time.monotonic() - total_start) * 1000)
             _log_request(
                 path=path,
                 level=None,
                 rule_ids=(),
-                notice="no_key",
+                notice=stt_notice,
                 stt_ms=stt_ms,
                 tts_ms=0,
                 total_ms=total_ms,
             )
-            return CheckResponse(heard="", verdict=None, audio_base64=None, notice="no_key")
-        except (SpeechError, TimeoutError):
-            stt_ms = int((time.monotonic() - stt_start) * 1000)
-            total_ms = int((time.monotonic() - total_start) * 1000)
-            _log_request(
-                path=path,
-                level=None,
-                rule_ids=(),
-                notice="voice_down",
-                stt_ms=stt_ms,
-                tts_ms=0,
-                total_ms=total_ms,
-            )
-            return CheckResponse(heard="", verdict=None, audio_base64=None, notice="voice_down")
+            return CheckResponse(heard="", verdict=None, audio_base64=None, notice=stt_notice)
 
-        stt_ms = int((time.monotonic() - stt_start) * 1000)
+        assert transcript is not None
         heard = transcript.strip()[: settings.max_text_chars].strip()
         if not heard:
             total_ms = int((time.monotonic() - total_start) * 1000)
@@ -534,40 +530,23 @@ async def speak_verdict(
     if not settings.spoken_reply:
         return SpeakResponse(audio_base64=None, notice=None)
 
-    tts_start = time.monotonic()
-    try:
-        audio_bytes = await asyncio.wait_for(
-            synthesizer.synthesize(trimmed),
-            timeout=settings.tts_timeout_s,
-        )
-    except SpeechDisabled:
-        tts_ms = int((time.monotonic() - tts_start) * 1000)
+    audio_bytes, speak_notice, tts_ms = await _timed_speech(
+        synthesizer.synthesize(trimmed), settings.tts_timeout_s
+    )
+    if speak_notice is not None:
         total_ms = int((time.monotonic() - total_start) * 1000)
         _log_request(
             path="speak",
             level=None,
             rule_ids=(),
-            notice="no_key",
+            notice=speak_notice,
             stt_ms=0,
             tts_ms=tts_ms,
             total_ms=total_ms,
         )
-        return SpeakResponse(audio_base64=None, notice="no_key")
-    except (SpeechError, TimeoutError):
-        tts_ms = int((time.monotonic() - tts_start) * 1000)
-        total_ms = int((time.monotonic() - total_start) * 1000)
-        _log_request(
-            path="speak",
-            level=None,
-            rule_ids=(),
-            notice="voice_down",
-            stt_ms=0,
-            tts_ms=tts_ms,
-            total_ms=total_ms,
-        )
-        return SpeakResponse(audio_base64=None, notice="voice_down")
+        return SpeakResponse(audio_base64=None, notice=speak_notice)
 
-    tts_ms = int((time.monotonic() - tts_start) * 1000)
+    assert audio_bytes is not None
     total_ms = int((time.monotonic() - total_start) * 1000)
     _log_request(
         path="speak",
