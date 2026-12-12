@@ -712,8 +712,11 @@ _SECRET_WORDS = frozenset({"secret", "secretly"})
 _SEND_VERB_TAMIL = ("அனுப்பு", "அனுப்ப")
 _SEND_VERB_LATIN_PREFIXES = ("anupu", "anuppu")
 _SEND_VERB_ENGLISH = "send"
-# A number or amount word counts only within this many tokens of the send verb; a rupee marker
-# ("rs", "rupees", "ரூபாய்", or the rupee sign) may sit one token further away.
+# After the send verb, a number or amount word counts only within this many tokens of it; a rupee
+# marker ("rs", "rupees", "ரூபாய்", "ரூபா", or the rupee sign) may sit one token further away. The
+# check runs per sentence. English "send" looks only after itself ("send 2000"). Tamil and Tanglish
+# verbs come last in the sentence ("25000 இந்த அக்கவுண்டுக்கு அனுப்புங்க"), so they also look at
+# anything earlier in the same sentence. "send ... pannunga" is Tanglish word order too.
 _AMOUNT_WINDOW = 2
 _RUPEE_WINDOW = 3
 _NUMBER_AT_START = re.compile(r"\d+")
@@ -732,19 +735,53 @@ _MONTHS = frozenset(
 )  # fmt: skip
 _CLOCK_WORDS = frozenset({"am", "pm", "oclock", "o"})
 _CLOCK_TAMIL = "மணி"
+# A number followed by a thing that is counted ("50 photos") or written as an ordinal ("10th") is
+# a count, not money.
+_COUNT_NOUNS = frozenset(
+    {"photo", "photos", "page", "pages", "copy", "copies", "document", "documents", "day", "days"}
+)
+_COUNT_NOUN_TAMIL = "போட்டோ"
+_ORDINAL_SUFFIXES = frozenset({"st", "nd", "rd", "th"})
+_LIGHT_VERB_PREFIXES = ("pann", "panu", "பண்", "செய்", "seyy")
+_SENTENCE_SPLIT = re.compile(r"(?<!\d),|,(?!\d)|[!?;\n]|\.(?=\s|$)")
 _CODE_WORDS = frozenset({"otp", "pin", "password", "passcode", "code", "cvv", "ஓடிபி", "பின்"})
 # Amounts said in words ("ரெண்டு லட்சம் அனுப்பு", "send two lakh") count like a written number.
 _AMOUNT_TAMIL_WORDS = ("லட்ச", "ஆயிர", "கோடி")
 _AMOUNT_LATIN_PREFIXES = ("lakh", "crore", "thousand")
 _AMOUNT_LATIN_WORDS = frozenset({"lac"})
 _RUPEE_SIGN = "₹"
-_RUPEE_TAMIL = "ரூபாய்"
+_RUPEE_TAMIL = "ரூபா"  # also the stem of ரூபாய்
 _RUPEE_LATIN_PREFIX = "rupee"
 # Tamil renderings of "LinkedIn", which contain the Tamil "link" stem. They are dropped before the
 # cues run so that a LinkedIn mention is not read as a link ask.
 _LINKEDIN_TAMIL = ("லிங்க்ட்", "லிங்க்டு", "லிங்க்டி")
 # The link words are matched as whole tokens: "linked" and "linking" are about accounts, not links.
 _LINK_WORDS = frozenset({"link", "links", "linku", "linka"})
+# "link your Aadhaar with PAN" and "to link" use English "link" as a verb (connect documents), not
+# as a link to open, so a "link" token with one of these neighbours is not a link ask.
+_LINK_VERB_NEXT = frozenset(
+    {
+        "your", "ur", "my", "his", "her", "aadhaar", "aadhar", "pan", "mobile", "phone",
+        "number", "account", "bank", "card", "it", "them", "with", "to",
+        "panna", "pannunga", "pannu", "pannanum",
+    }
+)  # fmt: skip
+_LINK_VERB_PREVIOUS = frozenset({"to"})
+
+
+def _has_link_word(tokens: list[str]) -> bool:
+    """True when a token is a link noun, so verb uses of English "link" are skipped."""
+    for i, tok in enumerate(tokens):
+        if tok not in _LINK_WORDS:
+            continue
+        if tok == "link":
+            next_tok = tokens[i + 1] if i + 1 < len(tokens) else ""
+            prev_tok = tokens[i - 1] if i > 0 else ""
+            if next_tok in _LINK_VERB_NEXT or prev_tok in _LINK_VERB_PREVIOUS:
+                continue
+        return True
+    return False
+
 
 # Words that show a message is about a call, message or request, in Tamil script, Tanglish and
 # English. A message with none of them and no scam cue is probably not about a contact at all.
@@ -1135,7 +1172,9 @@ def _is_amount_number(tokens: list[str], index: int) -> bool:
         and (prev in _YEAR_LEAD_WORDS or nxt in _MONTHS)
     ):
         return False
-    if rest in _CLOCK_WORDS or rest.startswith(_CLOCK_TAMIL):
+    if rest in _CLOCK_WORDS or rest.startswith(_CLOCK_TAMIL) or rest in _ORDINAL_SUFFIXES:
+        return False
+    if nxt in _COUNT_NOUNS or nxt.startswith(_COUNT_NOUN_TAMIL):
         return False
     return not (nxt in _CLOCK_WORDS or nxt.startswith(_CLOCK_TAMIL))
 
@@ -1152,23 +1191,48 @@ def _is_amount_word(tokens: list[str], index: int) -> bool:
     return said_in_words and nxt != "of"
 
 
-def _send_verb_with_amount(text: str) -> bool:
-    """Return True when a send verb has an amount marker close beside it."""
-    # The rupee sign is not a letter, so it is spelled "rs" before the text is split into tokens.
-    tokens = normalise_tokens(text.replace(_RUPEE_SIGN, " rs "))
+def _is_amount_marker(tokens: list[str], index: int) -> bool:
+    return (
+        _is_rupee_marker(tokens[index])
+        or _is_amount_number(tokens, index)
+        or _is_amount_word(tokens, index)
+    )
+
+
+def _verb_is_last_in_clause(tokens: list[str], verb_at: int) -> bool:
+    """Return True for a Tamil or Tanglish verb, or "send" followed by "pannunga" and the like."""
+    if tokens[verb_at] != _SEND_VERB_ENGLISH:
+        return True
+    following = tokens[verb_at + 1 : verb_at + 1 + _AMOUNT_WINDOW]
+    return any(tok.startswith(_LIGHT_VERB_PREFIXES) for tok in following)
+
+
+def _sentence_has_send_with_amount(tokens: list[str]) -> bool:
     for verb_at, tok in enumerate(tokens):
         if not _is_send_verb(tok):
             continue
-        first = max(0, verb_at - _RUPEE_WINDOW)
-        for at in range(first, min(len(tokens), verb_at + _RUPEE_WINDOW + 1)):
-            if at == verb_at:
-                continue
+        if _verb_is_last_in_clause(tokens, verb_at) and any(
+            _is_amount_marker(tokens, at) for at in range(verb_at)
+        ):
+            return True
+        for at in range(verb_at + 1, min(len(tokens), verb_at + _RUPEE_WINDOW + 1)):
             if _is_rupee_marker(tokens[at]):
                 return True
-            if abs(at - verb_at) <= _AMOUNT_WINDOW and (
+            if at - verb_at <= _AMOUNT_WINDOW and (
                 _is_amount_number(tokens, at) or _is_amount_word(tokens, at)
             ):
                 return True
+    return False
+
+
+def _send_verb_with_amount(text: str) -> bool:
+    """Return True when a send verb has an amount marker beside it in the same sentence."""
+    # The rupee sign is not a letter, so it is spelled "rs" before the text is split into tokens.
+    # Sentences are cut before normalising, because normalising drops the punctuation that marks
+    # them; a comma inside a number ("5,000") and a decimal point ("Rs.500") are not cuts.
+    for sentence in _SENTENCE_SPLIT.split(text.replace(_RUPEE_SIGN, " rs ")):
+        if _sentence_has_send_with_amount(normalise_tokens(sentence)):
+            return True
     return False
 
 
@@ -1238,7 +1302,7 @@ def check(text: str) -> Verdict:
     tokens = [t for t in normalise_tokens(text) if not t.startswith(_LINKEDIN_TAMIL)]
     compact = "".join(tokens)
     send_with_amount = _send_verb_with_amount(text)
-    link_word = any(tok in _LINK_WORDS for tok in tokens)
+    link_word = _has_link_word(tokens)
 
     matched_ids: list[str] = []
     matched_groups: set[Group] = set()

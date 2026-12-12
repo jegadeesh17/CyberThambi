@@ -305,6 +305,35 @@ def test_a_linked_account_notice_keeps_its_suspicious_level() -> None:
     assert verdict.level == "suspicious"
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "link your Aadhaar with PAN before 31 March",
+        "Link Aadhaar to your bank account to get the subsidy",
+        "Last date to link PAN with Aadhaar is 31 March",
+        "My mobile number link panna sonnanga",
+    ],
+)
+def test_link_used_as_a_verb_is_not_a_link_ask(text: str) -> None:
+    assert "ASK_LINK" not in scam_rules.check(text).rule_ids
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "open the link",
+        "click this link",
+        "please send the link",
+        "link ah click pannunga",
+        "linku anuppunga",
+        "the link below",
+        "இந்த லிங்க் கிளிக் பண்ணுங்க",
+    ],
+)
+def test_link_as_a_noun_still_is_a_link_ask(text: str) -> None:
+    assert "ASK_LINK" in scam_rules.check(text).rule_ids
+
+
 @pytest.mark.parametrize("text", ["click this link", "linku anuppunga"])
 def test_link_ask_survives_exact_word_matching(text: str) -> None:
     assert "ASK_LINK" in scam_rules.check(text).rule_ids
@@ -322,6 +351,12 @@ def test_link_ask_survives_exact_word_matching(text: str) -> None:
         "நாளைக்கு 10 மணிக்கு போட்டோ அனுப்புங்க",
         "send the photo at 10 am",
         "send the form by 5 o'clock",
+        "I paid rs 200 yesterday, now please send the bill",
+        "I paid rs 200 yesterday. Now please send the bill",
+        "send me 50 photos",
+        "send your 10th marksheet",
+        "50 photos edutthu anupunga",
+        "50 போட்டோ அனுப்புங்க",
     ],
 )
 def test_a_number_that_is_not_an_amount_is_not_a_money_ask(text: str) -> None:
@@ -343,6 +378,11 @@ def test_a_photo_request_with_a_time_keeps_its_suspicious_level() -> None:
         "5000 rupees send pannunga",
         "ரெண்டு லட்சம் அனுப்பச் சொன்னார்",
         "20000 அனுப்புங்க",
+        "25000 இந்த அக்கவுண்ட் நம்பருக்கு அனுப்புங்க",
+        "Rs 5000 ah indha account ku udane anuppunga",
+        "10000 ரூபா அனுப்புங்க",
+        "send Rs.500 now",
+        "send 5,000 now",
     ],
 )
 def test_amount_beside_send_verb_is_a_money_ask(text: str) -> None:
