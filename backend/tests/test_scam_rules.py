@@ -1,7 +1,7 @@
 from dataclasses import fields
 
 import pytest
-from app import scam_rules, texts_ta
+from app import scam_rules, texts_en, texts_ta
 
 
 def test_ask_plus_pretext_is_danger() -> None:
@@ -182,11 +182,210 @@ def test_advice_always_ends_with_family_and_1930_lines() -> None:
         )
 
 
-def test_danger_and_suspicious_include_advice_core() -> None:
+def test_risky_verdict_without_an_ask_rule_includes_advice_core() -> None:
     for sample in ("digital arrest", "lottery prize"):
         verdict = scam_rules.check(sample)
+        assert verdict.level != "not_sure"
+        assert not any(rid.startswith("ASK_") for rid in verdict.rule_ids)
         for line in texts_ta.ADVICE_CORE:
             assert line in verdict.advice_ta
+        assert verdict.advice_ta == (
+            *texts_ta.ADVICE_CORE,
+            texts_ta.CALL_FAMILY_LINE,
+            texts_ta.CALL_1930_LINE,
+        )
+
+
+def test_link_sent_message_keeps_the_money_ask_and_names_the_link_in_its_advice() -> None:
+    # Known gap, accepted: the Tamil send verb alone still reads as a money ask, so a message that
+    # only says a link was sent also gets ASK_PAY. Its advice still names the link first.
+    verdict = scam_rules.check("லிங்க் அனுப்பியிருக்காங்க, அதை கிளிக் பண்ணுங்க")
+    assert "ASK_LINK" in verdict.rule_ids
+    assert "ASK_PAY" in verdict.rule_ids
+    assert texts_ta.ADVICE_BY_RULE["ASK_LINK"] in verdict.advice_ta
+
+
+def test_open_the_link_and_update_kyc_is_danger_with_link_advice_first() -> None:
+    verdict = scam_rules.check("please open the link and update your KYC")
+    assert verdict.level == "danger"
+    assert "ASK_LINK" in verdict.rule_ids
+    assert "PRETEXT_BANK_KYC" in verdict.rule_ids
+    assert verdict.advice_ta[0] == texts_ta.ADVICE_BY_RULE["ASK_LINK"]
+    assert not set(texts_ta.ADVICE_CORE) & set(verdict.advice_ta)
+
+
+@pytest.mark.parametrize("text", ["நான் லிங்க்ட்இன் பார்த்தேன்", "my LinkedIn profile", "linkedin job post"])
+def test_linkedin_is_not_a_link_ask(text: str) -> None:
+    assert "ASK_LINK" not in scam_rules.check(text).rule_ids
+
+
+@pytest.mark.parametrize("text", ["send லிங்க்டின் money", "paym லிங்க்டின் ent"])
+def test_linkedin_token_does_not_join_neighbours_into_ask_pay(text: str) -> None:
+    assert "ASK_PAY" not in scam_rules.check(text).rule_ids
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "open the link",
+        "Open the links below",
+        "link ah click pannunga",
+        "athu oru linku",
+        "linka thirakkunga",
+        "லிங்க்",
+    ],
+)
+def test_whole_word_link_is_a_link_ask(text: str) -> None:
+    assert "ASK_LINK" in scam_rules.check(text).rule_ids
+
+
+def test_link_word_before_another_word_does_not_join_across_the_gap() -> None:
+    digital_arrest = scam_rules.check("இந்த லிங்க் டிஜிட்டல் கைது")
+    assert digital_arrest.level == "danger"
+    assert "ASK_LINK" in digital_arrest.rule_ids
+    assert "PRETEXT_DIGITAL_ARREST" in digital_arrest.rule_ids
+    for text in ("இந்த லிங்க் டிபாசிட் பண்ணுங்க", "இந்த லிங்க் டு ஓபன் பண்ணுங்க"):
+        assert "ASK_LINK" in scam_rules.check(text).rule_ids
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Your mobile number is linked with account XX1234 at SBI",
+        "your number is linked with bank account",
+        "linking account",
+        "My PAN is linked to Aadhaar",
+        "Aadhaar is linked to money laundering",
+    ],
+)
+def test_linked_and_linking_are_not_a_link_ask(text: str) -> None:
+    assert "ASK_LINK" not in scam_rules.check(text).rule_ids
+
+
+def test_a_linked_account_notice_keeps_its_suspicious_level() -> None:
+    verdict = scam_rules.check("Your mobile number is linked with account XX1234 at SBI")
+    assert verdict.level == "suspicious"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "link your Aadhaar with PAN before 31 March",
+        "Link Aadhaar to your bank account to get the subsidy",
+        "Last date to link PAN with Aadhaar is 31 March",
+        "My mobile number link panna sonnanga",
+    ],
+)
+def test_link_used_as_a_verb_is_not_a_link_ask(text: str) -> None:
+    assert "ASK_LINK" not in scam_rules.check(text).rule_ids
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "open the link",
+        "click this link",
+        "please send the link",
+        "link ah click pannunga",
+        "linku anuppunga",
+        "the link below",
+        "இந்த லிங்க் கிளிக் பண்ணுங்க",
+    ],
+)
+def test_link_as_a_noun_still_is_a_link_ask(text: str) -> None:
+    assert "ASK_LINK" in scam_rules.check(text).rule_ids
+
+
+@pytest.mark.parametrize("text", ["click this link", "linku anuppunga"])
+def test_link_ask_survives_exact_word_matching(text: str) -> None:
+    assert "ASK_LINK" in scam_rules.check(text).rule_ids
+
+
+def test_advice_lists_each_asked_thing_at_most_twice_in_cue_order() -> None:
+    verdict = scam_rules.check("send OTP, install the app, click the link, share Aadhaar urgent")
+    asked = [rid for rid in verdict.rule_ids if rid in texts_ta.ADVICE_BY_RULE]
+    assert len(asked) > 2
+    specific = [line for line in verdict.advice_ta if line in texts_ta.ADVICE_BY_RULE.values()]
+    assert specific == [texts_ta.ADVICE_BY_RULE[rid] for rid in asked[:2]]
+    assert verdict.advice_ta[:2] == tuple(specific)
+
+
+def test_next_step_line_is_omitted_when_money_was_asked() -> None:
+    paid = scam_rules.check("send money urgently and tell the OTP")
+    assert "ASK_PAY" in paid.rule_ids
+    assert texts_ta.NEXT_STEP_LINE not in paid.advice_ta
+    otp = scam_rules.check("tell me the OTP urgently")
+    assert "ASK_PAY" not in otp.rule_ids
+    assert otp.advice_ta == (
+        texts_ta.ADVICE_BY_RULE["ASK_OTP"],
+        texts_ta.NEXT_STEP_LINE,
+        texts_ta.CALL_FAMILY_LINE,
+        texts_ta.CALL_1930_LINE,
+    )
+
+
+_ASK_RULE_IDS = tuple(cue.rule_id for cue in scam_rules.CUES if cue.group == "ASK")
+_RULE_MIXES: tuple[tuple[str, ...], ...] = (
+    (),
+    ("PRETEXT_POLICE",),
+    ("ASK_PAY",),
+    ("ASK_LINK",),
+    ("ASK_OTP", "ASK_LINK"),
+    ("ASK_PAY", "ASK_OTP", "PRESSURE_URGENT"),
+    _ASK_RULE_IDS,
+    _ASK_RULE_IDS[1:],
+)
+
+
+def test_every_ask_rule_has_a_specific_advice_line_in_both_languages() -> None:
+    assert set(texts_ta.ADVICE_BY_RULE) == set(_ASK_RULE_IDS)
+    assert set(texts_en.ADVICE_BY_RULE) == set(_ASK_RULE_IDS)
+    assert texts_ta.NEXT_STEP_LINE.strip()
+    assert texts_en.NEXT_STEP_LINE.strip()
+
+
+@pytest.mark.parametrize("level", ["danger", "suspicious", "not_sure"])
+@pytest.mark.parametrize("rule_ids", _RULE_MIXES)
+def test_tamil_and_english_advice_have_the_same_number_of_lines(
+    level: str, rule_ids: tuple[str, ...]
+) -> None:
+    tamil = scam_rules.advice_lines(level, rule_ids, texts_ta)
+    english = scam_rules.advice_lines(level, rule_ids, texts_en)
+    assert len(tamil) == len(english)
+    assert tamil[-2:] == (texts_ta.CALL_FAMILY_LINE, texts_ta.CALL_1930_LINE)
+    assert english[-2:] == (texts_en.CALL_FAMILY_LINE, texts_en.CALL_1930_LINE)
+
+
+def test_not_sure_advice_ignores_the_rule_ids() -> None:
+    lines = scam_rules.advice_lines("not_sure", ("ASK_PAY",), texts_en)
+    assert lines == (
+        texts_en.NOT_SURE_LINE,
+        texts_en.CALL_FAMILY_LINE,
+        texts_en.CALL_1930_LINE,
+    )
+
+
+def test_advice_lines_for_a_story_only_verdict_is_advice_core() -> None:
+    lines = scam_rules.advice_lines("danger", ("PRETEXT_DIGITAL_ARREST",), texts_en)
+    assert lines == (*texts_en.ADVICE_CORE, texts_en.CALL_FAMILY_LINE, texts_en.CALL_1930_LINE)
+
+
+def test_advice_lines_never_use_a_safe_word_in_either_language() -> None:
+    for module in (texts_ta, texts_en):
+        for line in (*module.ADVICE_BY_RULE.values(), module.NEXT_STEP_LINE):
+            assert "safe" not in line.casefold()
+            assert "பாதுகாப்பானது" not in line
+
+
+@pytest.mark.parametrize("rule_id", _ASK_RULE_IDS)
+def test_spoken_ta_with_each_specific_first_advice_line_stays_under_400_chars(
+    rule_id: str,
+) -> None:
+    long_signs = tuple("ச" * 90 for _ in range(3))
+    advice = scam_rules.advice_lines("danger", (rule_id,), texts_ta)
+    spoken = scam_rules._build_spoken_ta(texts_ta.HEADLINES["danger"], long_signs, advice)
+    assert advice[0] == texts_ta.ADVICE_BY_RULE[rule_id]
+    assert len(spoken) < 400
 
 
 def test_not_sure_includes_not_sure_line() -> None:

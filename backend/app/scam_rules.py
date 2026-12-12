@@ -2,6 +2,7 @@
 
 import unicodedata
 from dataclasses import dataclass
+from types import ModuleType
 from typing import Literal
 
 from app import texts_ta
@@ -18,6 +19,7 @@ _SHORT_STEM_SUFFIXES = frozenset(
 )
 _MAX_SPOKEN_SIGNS = 3
 _MAX_SPOKEN_CHARS = 400
+_MAX_SPECIFIC_ADVICE_LINES = 2
 
 
 @dataclass(frozen=True)
@@ -707,6 +709,37 @@ _AUTHORITY_TAMIL_STEMS = (
 )
 _SECRET_WORDS = frozenset({"secret", "secretly"})
 
+# Tamil renderings of "LinkedIn", which contain the Tamil "link" stem. They are dropped before the
+# cues run so that a LinkedIn mention is not read as a link ask.
+_LINKEDIN_TAMIL = ("லிங்க்ட்", "லிங்க்டு", "லிங்க்டி")
+# The link words are matched as whole tokens: "linked" and "linking" are about accounts, not links.
+_LINK_WORDS = frozenset({"link", "links", "linku", "linka"})
+# "link your Aadhaar with PAN" and "to link" use English "link" as a verb (connect documents), not
+# as a link to open, so a "link" token with one of these neighbours is not a link ask.
+_LINK_VERB_NEXT = frozenset(
+    {
+        "your", "ur", "my", "his", "her", "aadhaar", "aadhar", "pan", "mobile", "phone",
+        "number", "account", "bank", "card", "it", "them", "with", "to",
+        "panna", "pannunga", "pannu", "pannanum",
+    }
+)  # fmt: skip
+_LINK_VERB_PREVIOUS = frozenset({"to"})
+
+
+def _has_link_word(tokens: list[str]) -> bool:
+    """True when a token is a link noun, so verb uses of English "link" are skipped."""
+    for i, tok in enumerate(tokens):
+        if tok not in _LINK_WORDS:
+            continue
+        if tok == "link":
+            next_tok = tokens[i + 1] if i + 1 < len(tokens) else ""
+            prev_tok = tokens[i - 1] if i > 0 else ""
+            if next_tok in _LINK_VERB_NEXT or prev_tok in _LINK_VERB_PREVIOUS:
+                continue
+        return True
+    return False
+
+
 # Words that show a message is about a call, message or request, in Tamil script, Tanglish and
 # English. A message with none of them and no scam cue is probably not about a contact at all.
 # The list is deliberately wide: a false hit only means the person gets the normal verdict reply.
@@ -1081,9 +1114,28 @@ def _pick_level(
     return "suspicious"
 
 
-def _build_advice(level: Level) -> tuple[str, ...]:
-    core = texts_ta.ADVICE_CORE if level != "not_sure" else (texts_ta.NOT_SURE_LINE,)
-    return core + (texts_ta.CALL_FAMILY_LINE, texts_ta.CALL_1930_LINE)
+def advice_lines(level: str, rule_ids: tuple[str, ...], texts: ModuleType) -> tuple[str, ...]:
+    """Return the advice lines for a verdict from the Tamil or English texts module.
+
+    A risky verdict names what the message asked for (at most two lines, in cue order), then
+    warns about the next step unless money was already asked. With no ask rule it falls back to
+    the general advice. Both languages build their lines here, so they always have equal counts.
+    """
+    closing = (texts.CALL_FAMILY_LINE, texts.CALL_1930_LINE)
+    if level == "not_sure":
+        return (texts.NOT_SURE_LINE, *closing)
+    specific = tuple(
+        texts.ADVICE_BY_RULE[rule_id] for rule_id in rule_ids if rule_id in texts.ADVICE_BY_RULE
+    )[:_MAX_SPECIFIC_ADVICE_LINES]
+    if not specific:
+        return (*texts.ADVICE_CORE, *closing)
+    if "ASK_PAY" in rule_ids:
+        return (*specific, *closing)
+    return (*specific, texts.NEXT_STEP_LINE, *closing)
+
+
+def _build_advice(level: Level, rule_ids: tuple[str, ...]) -> tuple[str, ...]:
+    return advice_lines(level, rule_ids, texts_ta)
 
 
 def _build_spoken_ta(
@@ -1111,13 +1163,16 @@ def _build_spoken_ta(
 
 def check(text: str) -> Verdict:
     """Evaluate input text against deterministic scam cues and return a Verdict."""
-    tokens = normalise_tokens(text)
-    compact = "".join(tokens)
+    raw = normalise_tokens(text)
+    tokens = [t for t in raw if not t.startswith(_LINKEDIN_TAMIL)]
+    # A LinkedIn token becomes a space so its neighbours do not join into one stem match.
+    compact = "".join(" " if t.startswith(_LINKEDIN_TAMIL) else t for t in raw)
+    link_word = _has_link_word(tokens)
 
     matched_ids: list[str] = []
     matched_groups: set[Group] = set()
     for cue in CUES:
-        if _cue_matches(cue, tokens, compact):
+        if _cue_matches(cue, tokens, compact) or (cue.rule_id == "ASK_LINK" and link_word):
             matched_ids.append(cue.rule_id)
             matched_groups.add(cue.group)
 
@@ -1126,7 +1181,7 @@ def check(text: str) -> Verdict:
     rule_ids = tuple(matched_ids)
     signs = tuple(texts_ta.SIGNS[rule_id] for rule_id in rule_ids)
     headline_ta = texts_ta.HEADLINES[level]
-    advice_ta = _build_advice(level)
+    advice_ta = _build_advice(level, rule_ids)
     spoken_ta = _build_spoken_ta(headline_ta, signs, advice_ta)
 
     return Verdict(

@@ -31,6 +31,19 @@ HEADLINES: dict[str, str] = {
 
 ADVICE_CORE: tuple[str, ...] = ("பணம் அனுப்பாதீர்கள். OTP சொல்லாதீர்கள். எந்த ஆப்பும் நிறுவாதீர்கள்.",)
 
+# One line for each thing a message asked for, in the order of scam_rules.CUES.
+ADVICE_BY_RULE: dict[str, str] = {
+    "ASK_PAY": "சிறிய தொகையாக இருந்தாலும் பணம் அனுப்பாதீர்கள்.",
+    "ASK_OTP": "உங்கள் OTP, PIN அல்லது கடவுச்சொல்லை யாரிடமும் சொல்லாதீர்கள்.",
+    "ASK_INSTALL": "அவர்கள் சொல்லும் எந்த ஆப்பையும் நிறுவாதீர்கள்.",
+    "ASK_REMOTE_APP": "AnyDesk போன்ற திரை பகிரும் ஆப்களை நிறுவாதீர்கள். உங்கள் திரையை யாருடனும் பகிராதீர்கள்.",
+    "ASK_LINK": "அந்த லிங்கைத் திறக்காதீர்கள். அந்தச் செய்தியை அழித்துவிடுங்கள்.",
+    "ASK_ID_DETAILS": "உங்கள் ஆதார், PAN அல்லது வங்கி விவரங்களை யாருடனும் பகிராதீர்கள்.",
+}
+
+# Added after the specific lines when no money was asked: the usual next move of the same scam.
+NEXT_STEP_LINE = "அடுத்து பணம், OTP அல்லது ஆப் கேட்டாலும் அதைச் செய்யாதீர்கள்."
+
 NOT_SURE_LINE = "யாராவது பணம், OTP அல்லது ஆப் நிறுவச் சொன்னால், உடனே நிறுத்திவிட்டு குடும்பத்தினரிடம் கேளுங்கள்."
 
 CALL_FAMILY_LINE = "உடனே குடும்பத்தினருக்கு போன் செய்து கேளுங்கள்."

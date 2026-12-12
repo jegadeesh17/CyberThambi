@@ -151,11 +151,39 @@ def test_english_advice_has_one_line_for_each_tamil_advice_line() -> None:
         "danger": "Digital arrest CBI call, share OTP now",
         "suspicious": "I paid the electricity bill",
         "not_sure": "my son called about dinner",
+        "link only": "please open the link and update your KYC",
+        "story only": "This is a digital arrest, do not tell anyone",
+        "three asks": "click the link, tell the OTP, install the app, share Aadhaar urgent",
     }
-    for level, text in samples.items():
+    for name, text in samples.items():
         verdict = scam_rules.check(text)
-        assert verdict.level == level
-        assert len(texts_en.ADVICE[level]) == len(verdict.advice_ta)
+        english = scam_rules.advice_lines(verdict.level, verdict.rule_ids, texts_en)
+        assert len(english) == len(verdict.advice_ta), name
+        assert english[-2:] == (texts_en.CALL_FAMILY_LINE, texts_en.CALL_1930_LINE), name
+        if verdict.level == "not_sure":
+            assert english[0] == texts_en.NOT_SURE_LINE
+    assert scam_rules.check(samples["danger"]).level == "danger"
+    assert scam_rules.check(samples["suspicious"]).level == "suspicious"
+    assert scam_rules.check(samples["not_sure"]).level == "not_sure"
+
+
+def test_english_per_ask_advice_and_next_step_have_a_tamil_twin() -> None:
+    assert set(texts_en.ADVICE_BY_RULE) == set(texts_ta.ADVICE_BY_RULE)
+    assert hasattr(texts_en, "NEXT_STEP_LINE") and hasattr(texts_ta, "NEXT_STEP_LINE")
+    assert all(line.strip() for line in texts_en.ADVICE_BY_RULE.values())
+    assert all(line.strip() for line in texts_ta.ADVICE_BY_RULE.values())
+    assert not any(
+        "஀" <= ch <= "௿"
+        for text in (*texts_en.ADVICE_BY_RULE.values(), texts_en.NEXT_STEP_LINE)
+        for ch in text
+    )
+
+
+def test_tamil_advice_texts_contain_no_safe_words() -> None:
+    for text in (*texts_ta.ADVICE_BY_RULE.values(), texts_ta.NEXT_STEP_LINE):
+        folded = text.casefold()
+        for word in FORBIDDEN_SAFE_WORDS:
+            assert word not in folded
 
 
 def test_pre_language_replies_and_unsupported_language_reply_are_bilingual() -> None:
