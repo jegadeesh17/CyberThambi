@@ -2,9 +2,9 @@ import asyncio
 import logging
 
 import pytest
-from app import scam_rules, texts_ta, whatsapp_bot
+from app import scam_rules, texts_en, texts_ta, whatsapp_bot
 from app.config import Settings
-from app.speech import DisabledSpeech, SpeechError
+from app.speech import DisabledSpeech, SpeechError, Transcript
 from app.whatsapp_client import WhatsAppError
 from fakes import FakeSynthesizer, FakeTranscriber, FakeWhatsAppClient
 
@@ -580,15 +580,17 @@ def test_greeting_sent_as_voice_note_gets_welcome_only() -> None:
 
 
 @pytest.mark.parametrize(
-    "off_topic",
+    ("off_topic", "expected"),
     [
-        "இன்னைக்கு ரொம்ப வெயில், பேரன் கல்யாணம் அடுத்த வாரம்",
-        "The weather is very hot today",
+        ("இன்னைக்கு ரொம்ப வெயில், பேரன் கல்யாணம் அடுத்த வாரம்", texts_ta.WA_OFF_TOPIC),
+        ("The weather is very hot today", texts_en.WA_OFF_TOPIC),
     ],
 )
-def test_message_without_call_context_gets_off_topic_prompt_only(off_topic: str) -> None:
+def test_message_without_call_context_gets_off_topic_prompt_only(
+    off_topic: str, expected: str
+) -> None:
     wa, synthesizer = _run_text(off_topic, spoken_reply=True)
-    assert wa.calls == [("send_text", ("919876543210", texts_ta.WA_OFF_TOPIC))]
+    assert wa.calls == [("send_text", ("919876543210", expected))]
     assert synthesizer.calls == []
 
 
@@ -604,9 +606,9 @@ def test_harmless_call_description_keeps_the_not_sure_verdict() -> None:
     wa, _ = _run_text("my son called about dinner", spoken_reply=False)
     body = str(wa.calls[0][1][1])
     assert body.startswith(
-        f"{texts_ta.WA_LEVEL_ICONS['not_sure']} *{texts_ta.WA_LEVEL_LABELS['not_sure']}*"
+        f"{texts_ta.WA_LEVEL_ICONS['not_sure']} *{texts_en.WA_LEVEL_LABELS['not_sure']}*"
     )
-    assert texts_ta.WA_OFF_TOPIC not in body
+    assert texts_en.WA_OFF_TOPIC not in body
 
 
 def test_greeting_and_off_topic_log_a_notice_without_user_text(
@@ -684,9 +686,9 @@ def test_paid_but_not_sure_text_gets_no_urgent_steps() -> None:
     wa, _ = _run_text("my son called, I paid the school fees", spoken_reply=False)
     body = str(wa.calls[0][1][1])
     assert body.startswith(
-        f"{texts_ta.WA_LEVEL_ICONS['not_sure']} *{texts_ta.WA_LEVEL_LABELS['not_sure']}*"
+        f"{texts_ta.WA_LEVEL_ICONS['not_sure']} *{texts_en.WA_LEVEL_LABELS['not_sure']}*"
     )
-    assert texts_ta.WA_ALREADY_PAID not in body
+    assert texts_en.WA_ALREADY_PAID not in body
 
 
 @pytest.mark.parametrize("text", ["I paid the electricity bill", "naan current bill kattiten"])
@@ -696,8 +698,11 @@ def test_routine_electricity_bill_payment_gets_no_urgent_steps(text: str) -> Non
     assert set(verdict.rule_ids) == {"PRETEXT_EB"}
     assert scam_rules.payment_made(text)
     assert texts_ta.WA_ALREADY_PAID not in whatsapp_bot.format_reply(verdict, text, None)
+    assert texts_en.WA_ALREADY_PAID not in whatsapp_bot.format_reply(verdict, text, None, lang="en")
     wa, _ = _run_text(text, spoken_reply=False)
-    assert texts_ta.WA_ALREADY_PAID not in str(wa.calls[0][1][1])
+    body = str(wa.calls[0][1][1])
+    assert texts_ta.WA_ALREADY_PAID not in body
+    assert texts_en.WA_ALREADY_PAID not in body
 
 
 @pytest.mark.parametrize(
@@ -898,3 +903,207 @@ def test_family_card_comes_after_the_verdict_and_before_the_audio() -> None:
         "upload_media",
         "send_audio",
     ]
+
+
+_ENGLISH_SCAM = "my son called and said the police will arrest me, he asked for the OTP"
+_TAMIL_RE_START, _TAMIL_RE_END = "஀", "௿"
+
+
+def _has_tamil(text: str) -> bool:
+    return any(_TAMIL_RE_START <= ch <= _TAMIL_RE_END for ch in text)
+
+
+def _run_detected(
+    text: str, code: str | None, probability: float | None, *, spoken_reply: bool = False
+) -> tuple[FakeWhatsAppClient, FakeSynthesizer]:
+    settings = Settings(sarvam_api_key="live-key", spoken_reply=spoken_reply)
+    synthesizer = FakeSynthesizer(b"ID3mp3")
+    wa = FakeWhatsAppClient(download_result=(b"ogg", "audio/ogg"))
+    transcriber = FakeTranscriber("", detected=Transcript(text, code, probability))
+    msg = whatsapp_bot.Incoming("wamid.v", "919876543210", "audio", media_id="m1", mime="audio/ogg")
+    asyncio.run(whatsapp_bot.handle_incoming(msg, settings, transcriber, synthesizer, wa))
+    return wa, synthesizer
+
+
+def test_tamil_detected_voice_note_gets_the_same_tamil_reply_as_before() -> None:
+    text = "Bank KYC blocked share OTP now"
+    wa, _ = _run_detected(text, "ta-IN", 0.83)
+    verdict = scam_rules.check(text)
+    expected = whatsapp_bot.format_reply(verdict, text, None, from_voice=True)
+    assert wa.calls[1][1] == ("919876543210", expected)
+    assert _has_tamil(expected)
+
+
+def test_english_voice_note_gets_a_fully_english_reply_and_card() -> None:
+    wa, _ = _run_detected(_ENGLISH_SCAM, "en-IN", 0.996)
+    verdict = scam_rules.check(_ENGLISH_SCAM)
+    assert verdict.level == "danger"
+    assert [name for name, _ in wa.calls] == ["download_media", "send_text", "send_text"]
+    body = str(wa.calls[1][1][1])
+    assert body == whatsapp_bot.format_reply(
+        verdict, _ENGLISH_SCAM, None, from_voice=True, lang="en"
+    )
+    assert texts_en.WA_HEARD_FIX_HINT in body
+    assert texts_en.HEADLINES["danger"] in body
+    assert "*Danger*" in body
+    for rid in verdict.rule_ids:
+        assert texts_en.SIGNS[rid] in body
+    for line in texts_en.ADVICE["danger"]:
+        assert line in body
+    assert not _has_tamil(body)
+    card = str(wa.calls[2][1][1])
+    assert card == whatsapp_bot.format_family_card(verdict, "en")
+    assert not _has_tamil(card)
+    assert "Cyber Thambi" in card
+
+
+def test_english_reply_with_payment_has_the_english_urgent_steps() -> None:
+    text = "I paid 5000 after the CBI said digital arrest and asked for my OTP"
+    assert scam_rules.payment_made(text)
+    wa, _ = _run_detected(text, "en-IN", 0.9)
+    body = str(wa.calls[1][1][1])
+    assert texts_en.WA_ALREADY_PAID in body
+    assert texts_ta.WA_ALREADY_PAID not in body
+    assert not _has_tamil(body)
+
+
+@pytest.mark.parametrize(
+    ("code", "probability"), [("en-IN", 0.69), ("en-IN", None), ("en-IN", 0.0)]
+)
+def test_unsure_english_detection_falls_back_to_a_tamil_reply(
+    code: str, probability: float | None
+) -> None:
+    wa, _ = _run_detected(_ENGLISH_SCAM, code, probability)
+    body = str(wa.calls[1][1][1])
+    assert texts_ta.WA_LEVEL_LABELS["danger"] in body
+    assert texts_en.WA_HEARD_FIX_HINT not in body
+    assert texts_ta.WA_HEARD_FIX_HINT in body
+
+
+def test_other_language_voice_note_gets_only_the_bilingual_unsupported_message() -> None:
+    wa, synthesizer = _run_detected(_ENGLISH_SCAM, "hi-IN", 0.9, spoken_reply=True)
+    assert wa.calls == [
+        ("download_media", ("m1",)),
+        ("send_text", ("919876543210", texts_ta.WA_LANG_UNSUPPORTED)),
+    ]
+    assert synthesizer.calls == []
+
+
+def test_other_language_voice_note_with_low_probability_gets_a_tamil_verdict() -> None:
+    wa, _ = _run_detected("Bank KYC blocked share OTP now", "hi-IN", 0.5)
+    assert texts_ta.WA_LEVEL_LABELS["danger"] in str(wa.calls[1][1][1])
+
+
+def test_typed_english_gets_an_english_reply_at_the_level_check_gives() -> None:
+    wa, _ = _run_text(_ENGLISH_SCAM, spoken_reply=False)
+    verdict = scam_rules.check(_ENGLISH_SCAM)
+    body = str(wa.calls[0][1][1])
+    assert f"*{texts_en.WA_LEVEL_LABELS[verdict.level]}*" in body
+    assert texts_en.HEADLINES[verdict.level] in body
+    assert texts_en.WA_HEARD_FIX_HINT not in body
+    assert not _has_tamil(body)
+    assert verdict.level == "danger"
+    assert [name for name, _ in wa.calls] == ["send_text", "send_text"]
+    assert wa.calls[1][1] == ("919876543210", whatsapp_bot.format_family_card(verdict, "en"))
+
+
+def test_typed_tanglish_gets_a_tamil_reply() -> None:
+    wa, _ = _run_text("bank la irunthu call pannanga OTP kettanga", spoken_reply=False)
+    body = str(wa.calls[0][1][1])
+    assert texts_ta.WA_HEARD_PREFIX in body
+    assert texts_en.WA_HEARD_PREFIX not in body
+
+
+def test_typed_devanagari_gets_only_the_unsupported_message() -> None:
+    wa, synthesizer = _run_text("मुझे पुलिस का फोन आया", spoken_reply=True)
+    assert wa.calls == [("send_text", ("919876543210", texts_ta.WA_LANG_UNSUPPORTED))]
+    assert synthesizer.calls == []
+
+
+def test_greeting_keeps_the_bilingual_welcome_whatever_the_language() -> None:
+    wa, _ = _run_detected("hello", "en-IN", 0.99)
+    assert wa.calls[1][1] == ("919876543210", texts_ta.WA_WELCOME)
+    wa_hindi, _ = _run_detected("hello", "hi-IN", 0.99)
+    assert wa_hindi.calls[1][1] == ("919876543210", texts_ta.WA_WELCOME)
+
+
+def test_english_voice_note_without_a_call_gets_the_english_off_topic_prompt() -> None:
+    wa, _ = _run_detected("The weather is very hot today", "en-IN", 0.95)
+    assert wa.calls[1][1] == ("919876543210", texts_en.WA_OFF_TOPIC)
+
+
+def test_format_reply_defaults_to_tamil_and_english_uses_english_text_only() -> None:
+    verdict = scam_rules.check("Digital arrest warrant CBI")
+    default = whatsapp_bot.format_reply(verdict, "OTP", None)
+    assert default == whatsapp_bot.format_reply(verdict, "OTP", None, lang="ta")
+    english = whatsapp_bot.format_reply(verdict, "OTP", "more_detail", lang="en")
+    assert texts_en.WA_MORE_DETAIL in english
+    assert texts_en.WA_PRIVACY_LINE in english
+    assert texts_en.WA_FORWARD_LINE in english
+    assert "🔴" in english
+    assert not _has_tamil(english)
+    folded = english.casefold()
+    for word in FORBIDDEN_SAFE_WORDS:
+        assert word not in folded
+
+
+def test_english_reply_with_a_very_long_transcript_stays_under_the_cap() -> None:
+    verdict = scam_rules.check("Digital arrest warrant CBI")
+    reply = whatsapp_bot.format_reply(
+        verdict,
+        "digital arrest OTP " * 400,
+        "more_detail",
+        max_chars=3999,
+        from_voice=True,
+        lang="en",
+    )
+    assert len(reply) < 3999
+    assert texts_en.WA_HEARD_FIX_HINT in reply
+    assert texts_en.WA_PRIVACY_LINE in reply
+
+
+def test_english_family_card_names_at_most_two_english_signs() -> None:
+    verdict = scam_rules.check(_DANGER_TEXT)
+    card = whatsapp_bot.format_family_card(verdict, "en")
+    signs = [texts_en.SIGNS[rid] for rid in verdict.rule_ids]
+    assert signs[0] in card and signs[1] in card
+    assert texts_en.WA_FAMILY_CARD_SIGNS_JOINER in card
+    assert not any(sign in card for sign in signs[2:])
+    assert not any(sign in card for sign in verdict.signs)
+    no_signs = scam_rules.Verdict(
+        level="danger",
+        rule_ids=(),
+        signs=(),
+        headline_ta="h",
+        advice_ta=("a",),
+        spoken_ta="s",
+    )
+    assert whatsapp_bot.format_family_card(no_signs, "en") == texts_en.WA_FAMILY_CARD_NO_SIGNS
+
+
+def test_language_decision_is_logged_without_text_or_transcript(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    _run_detected("LANGLOGSECRET " + _ENGLISH_SCAM, "en-IN", 0.9961)
+    _run_detected("Bank KYC OTP", "hi-IN", 0.9)
+    _run_text("bank la OTP kettanga", spoken_reply=False)
+    _run_detected("Bank KYC OTP", "weird code with secret text", 0.5)
+    logs = [r.getMessage() for r in caplog.records if "channel=whatsapp" in r.getMessage()]
+    assert "reply_lang=en lang_code=en-IN lang_p=1.00" in logs[0]
+    assert "reply_lang=unsupported lang_code=hi-IN lang_p=0.90" in logs[1]
+    assert "reply_lang=ta lang_code=none lang_p=none" in logs[2]
+    assert "reply_lang=ta lang_code=none lang_p=0.50" in logs[3]
+    assert all("LANGLOGSECRET" not in line and "secret text" not in line for line in logs)
+
+
+def test_voice_disabled_still_takes_the_voice_down_path_and_typed_text_routes_by_language() -> None:
+    disabled = DisabledSpeech()
+    wa = FakeWhatsAppClient()
+    audio = whatsapp_bot.Incoming("w1", "919876543210", "audio", media_id="m1", mime="audio/ogg")
+    asyncio.run(whatsapp_bot.handle_incoming(audio, Settings(), disabled, disabled, wa))
+    assert wa.calls[1] == ("send_text", ("919876543210", texts_ta.WA_VOICE_DOWN))
+    wa_en = FakeWhatsAppClient()
+    text = whatsapp_bot.Incoming("w2", "919876543210", "text", text=_ENGLISH_SCAM)
+    asyncio.run(whatsapp_bot.handle_incoming(text, Settings(), disabled, disabled, wa_en))
+    assert texts_en.WA_HEARD_PREFIX in str(wa_en.calls[0][1][1])

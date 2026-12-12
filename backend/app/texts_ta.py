@@ -81,17 +81,32 @@ WA_PRIVACY_LINE = "நாங்கள் உங்கள் குரலைய�
 WA_MORE_DETAIL = "தயவுசெய்து இன்னும் சிறிது விவரம் சொல்லுங்கள்: யார் தொடர்பு கொண்டார்கள், என்ன கேட்டார்கள்?"
 WA_CANT_HEAR = (
     "என்னால் சரியாகக் கேட்க முடியவில்லை. தயவுசெய்து குரல் செய்தியை மீண்டும் அனுப்புங்கள், "
-    "அல்லது செய்தியை டைப் செய்யுங்கள்."
+    "அல்லது செய்தியை டைப் செய்யுங்கள்.\n\n"
+    "I could not hear that clearly. Please send the voice note again, or type the message."
 )
 WA_VOICE_DOWN = (
     "அந்தக் குரல் செய்தியை என்னால் கையாள முடியவில்லை. "
     "தயவுசெய்து 30 வினாடிகளுக்குள் சிறிய குரல் செய்தியாக அனுப்புங்கள், "
-    "அல்லது செய்தியை டைப் செய்யுங்கள் அல்லது ஃபார்வர்ட் செய்யுங்கள்."
+    "அல்லது செய்தியை டைப் செய்யுங்கள் அல்லது ஃபார்வர்ட் செய்யுங்கள்.\n\n"
+    "I could not handle that voice note. Please send a short voice note (under 30 seconds), "
+    "or type the message, or forward it."
 )
-WA_UNSUPPORTED = "தயவுசெய்து ஒரு குரல் செய்தி அனுப்புங்கள், அல்லது உங்களுக்கு வந்த செய்தியை ஃபார்வர்ட் செய்யுங்கள்."
+WA_UNSUPPORTED = (
+    "தயவுசெய்து ஒரு குரல் செய்தி அனுப்புங்கள், அல்லது உங்களுக்கு வந்த செய்தியை ஃபார்வர்ட் செய்யுங்கள்.\n\n"
+    "Please send a voice note, or forward the message you received."
+)
 WA_MEDIA_TYPE_IT = (
     "புகைப்படங்களையோ கோப்புகளையோ என்னால் இன்னும் படிக்க முடியாது. "
-    "தயவுசெய்து செய்தியை டைப் செய்யுங்கள், அல்லது அதில் என்ன இருக்கிறது என்பதைக் குரல் செய்தியாகச் சொல்லுங்கள்."
+    "தயவுசெய்து செய்தியை டைப் செய்யுங்கள், அல்லது அதில் என்ன இருக்கிறது என்பதைக் குரல் செய்தியாகச் சொல்லுங்கள்.\n\n"
+    "I cannot read photos or files yet. Please type the message, "
+    "or say what it says in a voice note."
+)
+# Sent when the message is in a language other than Tamil or English.
+WA_LANG_UNSUPPORTED = (
+    "இப்போதைக்கு எனக்குத் தமிழும் ஆங்கிலமும் மட்டுமே புரியும். "
+    "தயவுசெய்து செய்தியைத் தமிழிலோ ஆங்கிலத்திலோ அனுப்புங்கள். மேலும் மொழிகள் விரைவில் வரும்.\n\n"
+    "For now I understand Tamil and English. Please send the message in Tamil or English. "
+    "More languages are coming."
 )
 WA_WELCOME = (
     "வணக்கம்! நான் சைபர் தம்பி. உங்களுக்கு வந்த அழைப்போ செய்தியோ மோசடியா என்று பார்க்க உதவுவேன். "

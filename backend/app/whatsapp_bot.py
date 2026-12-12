@@ -2,11 +2,12 @@
 
 import asyncio
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from app import scam_rules, texts_ta
+from app import reply_language, scam_rules, texts_en, texts_ta
 from app.config import Settings
 from app.speech import SpeechDisabled, SpeechError, Synthesizer, Transcriber
 from app.whatsapp_client import WhatsAppClient, WhatsAppError
@@ -14,6 +15,8 @@ from app.whatsapp_client import WhatsAppClient, WhatsAppError
 logger = logging.getLogger("cyber_thambi")
 
 IncomingKind = Literal["audio", "text", "image_or_doc", "ignore", "other"]
+ReplyLang = reply_language.ReplyLang
+VerdictLang = Literal["ta", "en"]
 
 _MEDIA_FILE_TYPES = frozenset({"image", "document", "video"})
 
@@ -171,21 +174,33 @@ def log_statuses(payload: dict[str, Any]) -> None:
 _WHATSAPP_FORMAT_STRIP = str.maketrans("", "", "*_~`")
 
 
+def _signs_for(verdict: scam_rules.Verdict, lang: VerdictLang) -> list[str]:
+    """Return the verdict's warning signs in the reply language."""
+    if lang == "en":
+        return [texts_en.SIGNS[rid] for rid in verdict.rule_ids if rid in texts_en.SIGNS]
+    return list(verdict.signs)
+
+
 def format_reply(
     verdict: scam_rules.Verdict,
     heard: str,
     notice: str | None,
     max_chars: int = 4000,
     from_voice: bool = False,
+    lang: VerdictLang = "ta",
 ) -> str:
-    """Format a verdict into a Tamil WhatsApp text message within max_chars.
+    """Format a verdict into a WhatsApp text message in Tamil or English within max_chars.
 
     For a voice note (from_voice), a line telling the person how to fix a mis-heard
     transcript follows the "What I heard" line. When the message says money was already
     sent and the verdict is danger or suspicious, urgent steps follow the headline.
     """
+    t = texts_en if lang == "en" else texts_ta
     icon = texts_ta.WA_LEVEL_ICONS[verdict.level]
-    label = texts_ta.WA_LEVEL_LABELS[verdict.level]
+    label = t.WA_LEVEL_LABELS[verdict.level]
+    headline = texts_en.HEADLINES[verdict.level] if lang == "en" else verdict.headline_ta
+    advice = texts_en.ADVICE[verdict.level] if lang == "en" else verdict.advice_ta
+    signs = _signs_for(verdict, lang)
     plain_heard = heard.translate(_WHATSAPP_FORMAT_STRIP)
     heard_excerpt = " ".join(plain_heard.strip().split())[:_MAX_HEARD_EXCERPT_CHARS]
     already_paid = scam_rules.payment_made(heard) and (
@@ -196,25 +211,23 @@ def format_reply(
     )
 
     def build(excerpt: str) -> str:
-        heard_line = f"{texts_ta.WA_HEARD_PREFIX} {excerpt}".strip()
+        heard_line = f"{t.WA_HEARD_PREFIX} {excerpt}".strip()
         if from_voice:
-            heard_line = f"{heard_line}\n{texts_ta.WA_HEARD_FIX_HINT}"
-        sections: list[str] = [f"{icon} *{label}*", verdict.headline_ta]
+            heard_line = f"{heard_line}\n{t.WA_HEARD_FIX_HINT}"
+        sections: list[str] = [f"{icon} *{label}*", headline]
         if already_paid:
-            sections.append(texts_ta.WA_ALREADY_PAID)
+            sections.append(t.WA_ALREADY_PAID)
         sections.append(heard_line)
         if notice == "more_detail":
-            sections.append(texts_ta.WA_MORE_DETAIL)
-        if verdict.signs:
-            sign_lines = "\n".join(f"• {sign}" for sign in verdict.signs)
-            sections.append(f"{texts_ta.WA_SIGNS_TITLE}\n{sign_lines}")
-        advice_lines = "\n".join(
-            f"{idx}. {line}" for idx, line in enumerate(verdict.advice_ta, start=1)
-        )
-        sections.append(f"{texts_ta.WA_ADVICE_TITLE}\n{advice_lines}")
-        sections.append(f"{texts_ta.WA_CALL_1930_LINE}\n{texts_ta.WA_REPORT_LINE}")
-        sections.append(texts_ta.WA_FORWARD_LINE)
-        sections.append(texts_ta.WA_PRIVACY_LINE)
+            sections.append(t.WA_MORE_DETAIL)
+        if signs:
+            sign_lines = "\n".join(f"• {sign}" for sign in signs)
+            sections.append(f"{t.WA_SIGNS_TITLE}\n{sign_lines}")
+        advice_lines = "\n".join(f"{idx}. {line}" for idx, line in enumerate(advice, start=1))
+        sections.append(f"{t.WA_ADVICE_TITLE}\n{advice_lines}")
+        sections.append(f"{t.WA_CALL_1930_LINE}\n{t.WA_REPORT_LINE}")
+        sections.append(t.WA_FORWARD_LINE)
+        sections.append(t.WA_PRIVACY_LINE)
         return "\n\n".join(sections)
 
     reply = build(heard_excerpt)
@@ -231,17 +244,20 @@ def format_reply(
 _MAX_CARD_SIGNS = 2
 
 
-def format_family_card(verdict: scam_rules.Verdict) -> str:
-    """Build the short Tamil card a person can forward to their son or daughter.
+def format_family_card(verdict: scam_rules.Verdict, lang: VerdictLang = "ta") -> str:
+    """Build the short card, in Tamil or English, a person can forward to their son or daughter.
 
     It names at most two warning signs from the verdict and never includes what was heard.
     """
-    signs = [sign for sign in verdict.signs[:_MAX_CARD_SIGNS] if sign.strip()]
+    t = texts_en if lang == "en" else texts_ta
+    signs = [sign for sign in _signs_for(verdict, lang)[:_MAX_CARD_SIGNS] if sign.strip()]
     if not signs:
-        return texts_ta.WA_FAMILY_CARD_NO_SIGNS
-    return texts_ta.WA_FAMILY_CARD_TEMPLATE.format(
-        signs=texts_ta.WA_FAMILY_CARD_SIGNS_JOINER.join(signs)
-    )
+        return t.WA_FAMILY_CARD_NO_SIGNS
+    return t.WA_FAMILY_CARD_TEMPLATE.format(signs=t.WA_FAMILY_CARD_SIGNS_JOINER.join(signs))
+
+
+# A language code like "ta-IN"; anything else is logged as "none".
+_LOGGABLE_LANG_CODE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?")
 
 
 def _log_whatsapp(
@@ -253,13 +269,21 @@ def _log_whatsapp(
     stt_ms: int,
     tts_ms: int,
     total_ms: int,
+    reply_lang: ReplyLang | None = None,
+    lang_code: str | None = None,
+    lang_p: float | None = None,
 ) -> None:
+    code = lang_code if lang_code and _LOGGABLE_LANG_CODE.fullmatch(lang_code) else None
     logger.info(
-        "channel=whatsapp kind=%s level=%s rule_ids=%s notice=%s stt_ms=%d tts_ms=%d total_ms=%d",
+        "channel=whatsapp kind=%s level=%s rule_ids=%s notice=%s reply_lang=%s lang_code=%s "
+        "lang_p=%s stt_ms=%d tts_ms=%d total_ms=%d",
         kind,
         level,
         ",".join(rule_ids) if rule_ids else "-",
         notice,
+        reply_lang or "none",
+        code or "none",
+        f"{lang_p:.2f}" if lang_p is not None else "none",
         stt_ms,
         tts_ms,
         total_ms,
@@ -280,6 +304,9 @@ async def handle_incoming(
     level: str | None = None
     rule_ids: tuple[str, ...] = ()
     notice: str | None = None
+    reply_lang: ReplyLang | None = None
+    lang_code: str | None = None
+    lang_p: float | None = None
 
     try:
         if msg.kind == "ignore":
@@ -307,7 +334,7 @@ async def handle_incoming(
             stt_start = time.monotonic()
             try:
                 transcript = await asyncio.wait_for(
-                    transcriber.transcribe(audio_bytes, mime),
+                    transcriber.transcribe_detect(audio_bytes, mime),
                     timeout=settings.stt_timeout_s,
                 )
             except (SpeechError, TimeoutError):
@@ -316,26 +343,37 @@ async def handle_incoming(
                 await wa.send_text(msg.from_number, texts_ta.WA_VOICE_DOWN)
                 return
             stt_ms = int((time.monotonic() - stt_start) * 1000)
-            heard = transcript.strip()[: settings.max_text_chars].strip()
+            heard = transcript.text.strip()[: settings.max_text_chars].strip()
             if not heard:
                 notice = "cant_hear"
                 await wa.send_text(msg.from_number, texts_ta.WA_CANT_HEAR)
                 return
+            lang_code = transcript.language_code
+            lang_p = transcript.language_probability
+            reply_lang = reply_language.from_voice(lang_code, lang_p)
         else:
             heard = msg.text.strip()[: settings.max_text_chars].strip()
             if not heard:
                 await wa.send_text(msg.from_number, texts_ta.WA_UNSUPPORTED)
                 return
+            reply_lang = reply_language.from_text(heard)
 
         if scam_rules.is_greeting(heard):
             notice = "greeting"
             await wa.send_text(msg.from_number, texts_ta.WA_WELCOME)
             return
 
+        if reply_lang == "unsupported":
+            notice = "lang_unsupported"
+            await wa.send_text(msg.from_number, texts_ta.WA_LANG_UNSUPPORTED)
+            return
+        lang: VerdictLang = "en" if reply_lang == "en" else "ta"
+
         verdict = scam_rules.check(heard)
         if verdict.level == "not_sure" and not scam_rules.has_call_context(heard):
             notice = "off_topic"
-            await wa.send_text(msg.from_number, texts_ta.WA_OFF_TOPIC)
+            off_topic = texts_en.WA_OFF_TOPIC if lang == "en" else texts_ta.WA_OFF_TOPIC
+            await wa.send_text(msg.from_number, off_topic)
             return
 
         level = verdict.level
@@ -349,11 +387,12 @@ async def handle_incoming(
             notice,
             max_chars=settings.whatsapp_reply_max_chars,
             from_voice=msg.kind == "audio",
+            lang=lang,
         )
         await wa.send_text(msg.from_number, reply_text)
         if verdict.level == "danger":
             try:
-                await wa.send_text(msg.from_number, format_family_card(verdict))
+                await wa.send_text(msg.from_number, format_family_card(verdict, lang))
             except WhatsAppError as exc:
                 logger.error("whatsapp_family_card_send_error class=%s", type(exc).__name__)
         if not settings.spoken_reply:
@@ -387,4 +426,7 @@ async def handle_incoming(
             stt_ms=stt_ms,
             tts_ms=tts_ms,
             total_ms=total_ms,
+            reply_lang=reply_lang,
+            lang_code=lang_code,
+            lang_p=lang_p,
         )
