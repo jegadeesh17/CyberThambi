@@ -1,5 +1,6 @@
 from dataclasses import fields
 
+import pytest
 from app import scam_rules, texts_ta
 
 
@@ -25,6 +26,120 @@ def test_digital_arrest_alone_is_danger() -> None:
     phrase = scam_rules.check("This is a digital arrest")
     assert phrase.level == "danger"
     assert "PRETEXT_DIGITAL_ARREST" in phrase.rule_ids
+
+
+def test_digital_arrest_descriptions_in_three_languages_score_danger() -> None:
+    samples = (
+        "A man on a video call said he was from the CBI and that a parcel with drugs was "
+        "found in my name. He said I will be arrested and must stay on the call.",
+        "paati oru video call vandhuchu CBI officer nu sonnanga. ungal peyril drugs parcel "
+        "pidichirukkom. call a cut panna kudathu nu sonnanga",
+        "சிபிஐ ஆபீசர்னு சொன்னாங்க. என் பேர்ல போதை பொருள் பார்சல் புடிச்சிருக்காங்களாம். "
+        "கால கட் பண்ணாம இருக்கணும்னு சொன்னாங்க.",
+    )
+    for sample in samples:
+        verdict = scam_rules.check(sample)
+        assert verdict.level == "danger", sample
+        assert "PRETEXT_POLICE" in verdict.rule_ids, sample
+
+
+def test_tanglish_order_not_to_cut_video_call_scores_danger() -> None:
+    verdict = scam_rules.check("Video call ah cut pannaama irukka sollitaanga")
+    assert verdict.level == "danger"
+    assert "PRETEXT_DIGITAL_ARREST" in verdict.rule_ids
+
+
+def test_mumbai_police_video_call_alone_is_suspicious_not_danger() -> None:
+    verdict = scam_rules.check("மும்பை போலீஸ் ஆபீசர்கிட்ட லைன் கொடுத்தாங்க, வீடியோ கால்ல வாங்க")
+    assert verdict.level == "suspicious"
+    assert "PRETEXT_POLICE" in verdict.rule_ids
+    assert "PRETEXT_DIGITAL_ARREST" not in verdict.rule_ids
+
+
+def test_police_visit_asking_for_aadhaar_copy_is_not_danger() -> None:
+    verdict = scam_rules.check(
+        "பாஸ்போர்ட்டுக்கு போலீஸ் வெரிஃபிகேஷன்னு கான்ஸ்டபிள் வீட்டுக்கு வந்தார். ஆதார் காப்பி காட்டினோம்."
+    )
+    assert verdict.level == "suspicious"
+    assert "ASK_ID_DETAILS" not in verdict.rule_ids
+
+
+def test_tamil_caller_asking_aadhaar_with_police_pretext_scores_danger() -> None:
+    for ask in ("ஆதார் சொல்லுங்க", "ஆதார் கொடுங்க", "ஆதார் அனுப்புங்க", "ஆதார் நம்பர சொல்லு"):
+        verdict = scam_rules.check(f"போலீஸ் ஸ்டேஷன்ல இருந்து பேசுறோம், {ask}")
+        assert verdict.level == "danger", ask
+        assert "ASK_ID_DETAILS" in verdict.rule_ids, ask
+
+
+def test_tamil_aadhaar_number_request_still_counts_as_id_ask() -> None:
+    verdict = scam_rules.check("போலீஸ் உங்க ஆதார் நம்பர் கேட்கிறாங்க")
+    assert verdict.level == "danger"
+    assert "ASK_ID_DETAILS" in verdict.rule_ids
+
+
+def test_everyday_police_and_court_talk_is_not_danger() -> None:
+    for sample in (
+        "Our family land case has a hearing at the district court next Tuesday.",
+        "En maaman police la sub inspector ah irukkaar, Sunday veetuku vandhaar.",
+        "I sent a parcel to my brother and asked him to call me back.",
+    ):
+        assert scam_rules.check(sample).level != "danger", sample
+
+
+def test_education_degree_ed_with_secrecy_or_hold_wording_is_not_danger() -> None:
+    for sample in (
+        "M.Ed admission confidential list released",
+        "B.Ed exam hall ticket, keep your roll number secret",
+        "Your B.Ed certificate is ready, hold the line for verification",
+    ):
+        assert scam_rules.check(sample).level != "danger", sample
+
+
+def test_enforcement_directorate_with_stay_on_call_pressure_is_danger() -> None:
+    verdict = scam_rules.check(
+        "Enforcement Directorate officer said money laundering case, "
+        "stay on the call and tell no one"
+    )
+    assert verdict.level == "danger"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hi, LIC policy premium due on 15th. Kindly pay.",
+        "Your insurance policy renewal is due, pay the premium online",
+        "Dear customer, pay your bill by Friday",
+        "Thank you for your courtesy, please pay at the counter",
+        "Your phone warranty is ending, pay the renewal fee",
+        "Your train ticket is booked, pay at the counter",
+        "Pay at the drugstore",
+    ],
+)
+def test_words_that_merely_start_like_a_police_cue_do_not_fire_the_police_pretext(
+    text: str,
+) -> None:
+    verdict = scam_rules.check(text)
+    assert "PRETEXT_POLICE" not in verdict.rule_ids
+    assert verdict.level != "danger"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Police called, said there is a case, pay 10000 now",
+        "Customs officer called, pay the duty now",
+        "Pay the court fine now",
+        "Pay for the warrant now",
+        "Pay the drugs parcel fee now",
+        "TRAI officer called, pay the fine now",
+        "Pay now, policekaaran vandhanga",
+        "Pay now, police-la irundhu call",
+    ],
+)
+def test_police_cue_words_with_endings_still_fire_the_police_pretext(text: str) -> None:
+    verdict = scam_rules.check(text)
+    assert "PRETEXT_POLICE" in verdict.rule_ids
+    assert verdict.level == "danger"
 
 
 def test_remote_app_alone_is_danger() -> None:
@@ -199,3 +314,253 @@ def test_genuine_app_mention_is_not_danger_without_other_cues() -> None:
     )
     assert verdict.level == "suspicious"
     assert verdict.rule_ids == ("ASK_INSTALL",)
+
+
+def test_is_greeting_accepts_greetings_in_three_scripts() -> None:
+    for phrase in (
+        "hi",
+        "Hello!",
+        "hii",
+        "வணக்கம்",
+        "Vanakkam",
+        "vanakkam hello",
+        "namaste",
+        "நமஸ்காரம்",
+        "hi hello vanakkam",
+    ):
+        assert scam_rules.is_greeting(phrase), phrase
+
+
+def test_is_greeting_rejects_longer_or_mixed_messages() -> None:
+    for phrase in (
+        "",
+        "   ",
+        "!!!",
+        "hi hello vanakkam namaste",
+        "hi bank",
+        "hi, bank la irunthu call pannanga OTP kettanga",
+        "வணக்கம் போன் வந்தது",
+        "high",
+        "my son called about dinner",
+    ):
+        assert not scam_rules.is_greeting(phrase), phrase
+
+
+def test_has_call_context_true_for_call_and_message_descriptions() -> None:
+    for phrase in (
+        "my son called about dinner",
+        "bank la irunthu call pannanga",
+        "Someone sent me an SMS",
+        "வங்கியிலிருந்து போன் வந்தது",
+        "வாட்ஸ்அப்பில் ஒரு செய்தி வந்தது",
+        "courier guy asked for money",
+        "police officer",
+    ):
+        assert scam_rules.has_call_context(phrase), phrase
+
+
+def test_has_call_context_false_for_everyday_chat_and_empty_text() -> None:
+    for phrase in (
+        "",
+        "   ",
+        "இன்னைக்கு ரொம்ப வெயில், பேரன் கல்யாணம் அடுத்த வாரம்",
+        "The weather is very hot today",
+        "innaikku romba veyil, perran kalyanam adutha vaaram",
+        "what should I cook for lunch",
+    ):
+        assert not scam_rules.has_call_context(phrase), phrase
+
+
+def test_greeting_and_context_text_keep_their_check_verdicts() -> None:
+    assert scam_rules.check("hi").level == "not_sure"
+    assert scam_rules.check("my son called about dinner").level == "not_sure"
+    assert scam_rules.check("hi, bank la irunthu call pannanga OTP kettanga").level != "not_sure"
+
+
+def test_payment_made_true_for_paid_phrases_in_three_scripts() -> None:
+    for phrase in (
+        "OTP sonnen, 20000 anuppiten",
+        "20000 anuppitten sir",
+        "I paid the electricity bill",
+        "I have already paid them",
+        "Transferred 5000 to the account",
+        "I sent money to him",
+        "sent the money yesterday",
+        "gpay pannitten",
+        "PhonePe panniten",
+        "upi pannitten",
+        "பணம் அனுப்பிட்டேன்",
+        "நேற்று பணம் அனுப்பினேன்",
+        "கட்டிட்டேன்",
+        "போட்டுட்டேன் சார்",
+    ):
+        assert scam_rules.payment_made(phrase), phrase
+
+
+def test_payment_made_true_when_sent_is_followed_by_an_amount() -> None:
+    for phrase in (
+        "I already sent 20000",
+        "sent 20000 to the bank account",
+        "transferred Rs 5000",
+        "I sent Rs. 5000 to him",
+        "sent rs.5000 yesterday",
+        "sent ₹5,000",
+        "sent ₹ 5,000 to them",
+        "Sent 2000 rupees",
+        "sent INR 10000",
+        "paid 2000 through gpay",
+    ):
+        assert scam_rules.payment_made(phrase), phrase
+
+
+def test_payment_made_false_when_sent_is_not_followed_by_an_amount() -> None:
+    for phrase in (
+        "sent a message",
+        "he sent me a link",
+        "they sent OTP",
+        "sent",
+        "send 20000 now",
+        "20000 sent",
+        "unpaid bill, prepaid card",
+    ):
+        assert not scam_rules.payment_made(phrase), phrase
+
+
+def test_payment_made_false_for_scam_descriptions_without_payment_words() -> None:
+    for phrase in (
+        "",
+        "   ",
+        "Bank KYC blocked share OTP now",
+        "digital arrest CBI call send money now",
+        "please pay the fine",
+        "unpaid bill, prepaid card",
+        "gpay number kettanga",
+        "வங்கியிலிருந்து போன் செய்து OTP கேட்டார்கள்",
+    ):
+        assert not scam_rules.payment_made(phrase), phrase
+
+
+def test_paid_stems_are_unique_and_pre_normalised() -> None:
+    assert len(set(scam_rules.PAID_STEMS)) == len(scam_rules.PAID_STEMS)
+    for stem in scam_rules.PAID_STEMS:
+        assert stem == scam_rules.normalise_stem(stem), stem
+
+
+def test_payment_made_does_not_change_the_verdict() -> None:
+    text = "OTP sonnen, 20000 anuppiten"
+    before = scam_rules.check(text)
+    scam_rules.payment_made(text)
+    assert scam_rules.check(text) == before
+    assert before.level != "not_sure"
+    assert scam_rules.check("I paid the school fees").level == "not_sure"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Naan call cut panna poren, appuram pesuren",
+        "Amma call cut pannaadha, naan thirumba kooptren",
+        "Amazon delivery boy called, parcel with drugstore medicines arriving",
+        "News: customs seized a drug parcel at Chennai airport today",
+        "My cousin got a job in Mumbai police, he called to share the news",
+        "Mumbai police",
+        "மும்பை போலீஸ்",
+        "போலீஸ் பாஸ்போர்ட் வெரிஃபிகேஷனுக்கு வந்தாங்க, ஆதார் கார்டு காப்பி கேட்டாங்க",
+    ],
+)
+def test_harmless_text_with_digital_arrest_lookalikes_is_not_danger(text: str) -> None:
+    assert scam_rules.check(text).level != "danger"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Video call ah cut pannaama irunga",
+        "call a cut pannama iruka sonnanga",
+        "கால கட் பண்ணாம இருக்கணும்னு சொன்னாங்க",
+    ],
+)
+def test_telling_someone_not_to_cut_the_call_is_a_digital_arrest_cue(text: str) -> None:
+    assert "PRETEXT_DIGITAL_ARREST" in scam_rules.check(text).rule_ids
+    assert scam_rules.check(text).level == "danger"
+
+
+def test_drugs_parcel_and_mumbai_police_raise_suspicion_not_solo_danger() -> None:
+    for text in ("drug parcel in your name", "Mumbai police officer", "போதைப்பொருள் பார்சல்"):
+        verdict = scam_rules.check(text)
+        assert "PRETEXT_POLICE" in verdict.rule_ids, text
+        assert "PRETEXT_DIGITAL_ARREST" not in verdict.rule_ids, text
+
+
+def test_payment_made_false_when_the_payment_is_negated() -> None:
+    for phrase in (
+        "Your electricity bill was not paid, power will be disconnected tonight",
+        "I never paid them",
+        "I didn't pay, I have not sent 5000",
+        "he didn't sent 20000",
+        "money was not transferred",
+        "bill wasnt paid",
+    ):
+        assert not scam_rules.payment_made(phrase), phrase
+    assert scam_rules.payment_made("I did not hesitate and paid them")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "A CBI officer said stay on the call and do not tell anyone",
+        "police officer nu sonnanga, yaarkittayum solla kudathu",
+        "மும்பை போலீஸ் ஆபீசர் வீடியோ கால்ல உக்காருங்கன்னார், வீட்ல யார்கிட்டயும் சொல்லக்கூடாது",
+    ],
+)
+def test_police_story_with_stay_on_call_or_secrecy_is_the_digital_arrest_pattern(
+    text: str,
+) -> None:
+    assert scam_rules.check(text).level == "danger"
+
+
+def test_digital_arrest_pattern_needs_both_a_police_story_and_a_pressure_cue() -> None:
+    assert scam_rules.check("Police officer called about my complaint").level == "suspicious"
+    assert scam_rules.check("Please stay on the call, do not tell anyone").level != "danger"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Dear Customer, your e-statement is ready. This message is confidential.",
+        "Dear customer, your policy renewal is due. Keep your policy number confidential.",
+        "I called customer care, they said please hold the line",
+        "Jio customer care la hold the line sonnaanga",
+        "LIC agent said policy details are confidential",
+        "Our society secretary said a courier came for you",
+        "Your parcel is out for delivery. Keep this confidential.",
+        "Gift parcel vandhuchu, amma kitta solladha surprise",
+    ],
+)
+def test_bank_insurer_and_delivery_boilerplate_is_not_danger(text: str) -> None:
+    assert scam_rules.check(text).level != "danger"
+
+
+@pytest.mark.parametrize("word", ["customer", "policy", "secretary", "courtesy", "parcel"])
+def test_everyday_words_fire_no_cue_used_by_the_digital_arrest_pattern(word: str) -> None:
+    text = f"the {word} said hello"
+    tokens = scam_rules.normalise_tokens(text)
+    compact = "".join(tokens)
+    assert not scam_rules._has_authority(set(), tokens)
+    assert not scam_rules._has_pressure(set(), tokens, compact)
+
+
+def test_secret_counts_as_pressure_only_as_a_whole_word() -> None:
+    assert scam_rules.check("CBI officer said keep it secret").level == "danger"
+    assert scam_rules.check("CBI officer said it secretly").level == "danger"
+    assert scam_rules.check("CBI officer spoke to the society secretary").level != "danger"
+
+
+def test_a_bare_yaarukittayum_is_not_secrecy_but_with_solla_it_is() -> None:
+    assert "PRESSURE_SECRET" not in scam_rules.check("yaarukittayum paesinaen").rule_ids
+    assert scam_rules.check("police nu sonnanga, yaarukittayum solla kudathu").level == "danger"
+
+
+def test_payment_made_false_after_not_yet_or_not_even() -> None:
+    for phrase in ("I have not yet paid", "haven't even paid", "I still have not paid"):
+        assert not scam_rules.payment_made(phrase), phrase

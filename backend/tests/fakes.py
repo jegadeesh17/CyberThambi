@@ -1,12 +1,20 @@
 import asyncio
 
+from app.speech import Transcript
+
 
 class FakeTranscriber:
     """Deterministic test double for Transcriber."""
 
-    def __init__(self, result: str | BaseException, delay_s: float = 0.0) -> None:
+    def __init__(
+        self,
+        result: str | BaseException,
+        delay_s: float = 0.0,
+        detected: Transcript | None = None,
+    ) -> None:
         self.result = result
         self.delay_s = delay_s
+        self.detected = detected
         self.calls: list[tuple[bytes, str]] = []
 
     async def transcribe(self, audio: bytes, mime: str) -> str:
@@ -17,6 +25,13 @@ class FakeTranscriber:
             raise self.result
         return self.result
 
+    async def transcribe_detect(self, audio: bytes, mime: str) -> Transcript:
+        """Return `detected` when given, else the plain result tagged as Tamil with p=0.99."""
+        text = await self.transcribe(audio, mime)
+        if self.detected is not None:
+            return self.detected
+        return Transcript(text, "ta-IN", 0.99)
+
 
 class FakeSynthesizer:
     """Deterministic test double for Synthesizer."""
@@ -25,9 +40,11 @@ class FakeSynthesizer:
         self.result = result
         self.delay_s = delay_s
         self.calls: list[str] = []
+        self.language_codes: list[str] = []
 
-    async def synthesize(self, text_ta: str) -> bytes:
-        self.calls.append(text_ta)
+    async def synthesize(self, text: str, language_code: str = "ta-IN") -> bytes:
+        self.calls.append(text)
+        self.language_codes.append(language_code)
         if self.delay_s > 0:
             await asyncio.sleep(self.delay_s)
         if isinstance(self.result, BaseException):

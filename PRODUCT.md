@@ -15,10 +15,10 @@ React 19 + Vite + TypeScript frontend, served by a FastAPI backend from one Dock
 - **Secondary:** their adult child, who sets up the family number on the parent's phone.
 
 ## Product Purpose
-Cyber Thambi ("younger brother") is a Tamil voice "is this real?" check. The person presses one big button and describes the call or message in their own words, or pastes the message. The app shows what it heard (editable), then gives a written and spoken Tamil verdict, Danger, Suspicious or Not sure, with the warning signs found, plain advice and one-tap buttons to call family or the 1930 cyber-crime helpline. Success: the person stops before paying, sharing an OTP or installing an app, and calls someone they trust.
+Cyber Thambi ("younger brother") is a Tamil voice "is this real?" check. The person presses one big button and describes the call or message in their own words, or pastes the message. The app shows what it heard (editable), then gives a written Tamil verdict (spoken too, when the optional spoken reply is on), Danger, Suspicious or Not sure, with the warning signs found, plain advice and one-tap buttons to call family or the 1930 cyber-crime helpline. Success: the person stops before paying, sharing an OTP or installing an app, and calls someone they trust. The main channel is a saved WhatsApp contact that takes a voice note or a forwarded message and replies in the chat; the web app is the keyless demo and the backup.
 
 ## Positioning
-Free scam tools are typed, English-first or phone-number lookups. Cyber Thambi takes a spoken Tamil description of what happened and answers in spoken Tamil, judging the shape of the request (an ask, a pretext, pressure) rather than a number.
+Free scam tools are typed, English-first or phone-number lookups. Cyber Thambi takes a spoken Tamil description of what happened and answers in plain Tamil, judging the shape of the request (an ask, a pretext, pressure) rather than a number.
 
 ## Operating Context
 - Used on a phone, alone, right after the call or message, sometimes while the scammer is still on the line or texting.

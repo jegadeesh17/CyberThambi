@@ -79,7 +79,7 @@ python -m ruff check backend && python -m pytest -q -m "not slow" && npm --prefi
 python -m pytest -q backend/tests/test_scam_rules.py
 ```
 
-Tests marked `slow` call the live Sarvam API and are skipped without a key. GitHub Actions runs the tests, builds and starts the container with no keys, and runs the Playwright browser tests on every push.
+Tests marked `slow` call the live Sarvam API and are skipped without a key. The Playwright browser tests (`npm --prefix frontend run e2e`) need the backend running and serving the built frontend; they target `http://localhost:8000`, or the URL in `E2E_BASE_URL`. GitHub Actions runs the tests, builds and starts the container with no keys, and runs the Playwright browser tests on every push.
 
 ## Configuration
 
@@ -108,6 +108,7 @@ backend/app/config.py           settings from the environment
 backend/app/whatsapp_client.py  WhatsApp Cloud API client
 backend/app/whatsapp_bot.py     WhatsApp message handling
 backend/tests/                  pytest suite (fakes for Sarvam and WhatsApp)
+backend/eval/                   held-out messages and an accuracy report (python -m eval.run_eval, from backend/)
 frontend/src/                   React + Vite app: components, hooks, API client, samples
 frontend/e2e/                   Playwright browser tests (screenshots, layout, accessibility)
 Dockerfile  docker-compose.yml  .env.example
@@ -116,7 +117,10 @@ Dockerfile  docker-compose.yml  .env.example
 ## Documentation
 
 - [docs/README.md](docs/README.md): index of the project documents
+- [docs/SPEC.md](docs/SPEC.md): user journeys and acceptance criteria
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): stack, modules, API contract and test commands
 - [docs/DECISIONS.md](docs/DECISIONS.md): architecture decision records
+- [PRIVACY.md](PRIVACY.md): what is and is not stored
 - [CHANGELOG.md](CHANGELOG.md): what changed
 
 ## How this was built

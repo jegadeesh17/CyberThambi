@@ -10,3 +10,8 @@ docs
 .ui-review
 .impeccable
 .claude
+**/*.tsbuildinfo
+frontend/test-results
+.pytest_cache
+.ruff_cache
+.github

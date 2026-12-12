@@ -4,7 +4,7 @@ What Cyber Thambi does, for whom, and the testable criteria it must meet. Scope 
 
 ## 1. Summary
 
-- **Vision:** after a worrying call or message, an older person sends a WhatsApp voice note in Tamil (Tanglish and English words included), or forwards the message, to a saved "Cyber Thambi" contact, and gets back a written and then a spoken Tamil verdict, Danger / Suspicious / Not sure, with the warning signs found, plain advice, the 1930 cyber-crime helpline and a line asking them to forward the reply to family. The one-screen web app is the keyless demo and the backup channel, with a big mic button and one-tap buttons to call family or 1930. It is one narrow check, not a chatbot and not a full product.
+- **Vision:** after a worrying call or message, an older person sends a WhatsApp voice note in Tamil (Tanglish and English words included), or forwards the message, to a saved "Cyber Thambi" contact, and gets back a written Tamil verdict (followed by a spoken one when the optional spoken reply is on; see `SPOKEN_REPLY`, off by default), Danger / Suspicious / Not sure, with the warning signs found, plain advice, the 1930 cyber-crime helpline and a line asking them to forward the reply to family. The one-screen web app is the keyless demo and the backup channel, with a big mic button and one-tap buttons to call family or 1930. It is one narrow check, not a chatbot and not a full product.
 - **Posture:** Prototype (hackathon build, 2026-11-27 to 2026-11-30). Runs locally with `docker compose up` at http://localhost:8000. No deployment; the WhatsApp channel reaches the laptop through a tunnel and Meta's free test number.
 - **Primary persona:** a Tamil-speaking person aged 60+ in Tamil Nadu, using an Android phone and WhatsApp every day, comfortable sending voice notes and forwarding messages but with low confidence typing. They have just had a call or message asking for money, an OTP, a "verification" or an app install.
 - **Second user:** their adult child, who saves the "Cyber Thambi" contact on the parent's phone, receives replies the parent forwards, and on the web app sets the family number once.
@@ -58,7 +58,7 @@ The S-WA strings are the `WA_*` constants in `backend/app/texts_ta.py`; the leve
 2. Recording starts; a visible timer counts up; recording auto-stops at 25 s.
 3. The user taps the mic again to stop early.
 4. The check runs at once on the heard text. "What I heard" (S-HEARD) shows the text in an editable box and stays visible.
-5. The user may edit the text and tap S-CHECK-AGAIN, which re-runs the check on the edited text and speaks the new verdict.
+5. The user may edit the text and tap S-CHECK-AGAIN, which re-runs the check on the edited text and, when the spoken reply is on, speaks the new verdict.
 
 ### J3. Typed check
 1. The user types, or pastes a forwarded SMS or WhatsApp text, into the box.
@@ -66,7 +66,7 @@ The S-WA strings are the `WA_*` constants in `backend/app/texts_ta.py`; the leve
 
 ### J4. Verdict
 1. The text verdict appears first.
-2. The Tamil spoken verdict plays automatically once, after the text is shown; a replay button plays it again.
+2. When the spoken reply is on (`SPOKEN_REPLY=true`; off by default), the Tamil spoken verdict plays automatically once, after the text is shown, and a replay button plays it again. When it is off, the text verdict stands alone.
 3. The verdict shows: the level (Danger red, Suspicious amber, Not sure grey; never green), a one-line Tamil headline, the signs found as short Tamil chips, the advice lines, the S-CALL-FAMILY and S-CALL-1930 buttons, and a small S-REPORT link.
 
 ### J5. Family number
@@ -88,8 +88,8 @@ The S-WA strings are the `WA_*` constants in `backend/app/texts_ta.py`; the leve
 Starts from the same rules and speech as J2-J4; the person never opens the web app.
 1. The person opens the saved "Cyber Thambi" contact in WhatsApp and sends a voice note describing the call or message, or types it, or forwards the message they got.
 2. A Tamil text reply arrives first: a red, amber or grey circle with the level word in bold (never green), the one-line headline, "What I heard" with the heard text so they can check it, the signs found as a bulleted list, the advice as a numbered list, the 1930 helpline line, https://cybercrime.gov.in, S-WA-FORWARD and S-WA-PRIVACY.
-3. A Tamil audio reply of the spoken verdict arrives after the text. If the audio cannot be made, the text reply stands on its own.
-4. A typed or forwarded text gets the same text reply and audio, with "What I heard" showing the text.
+3. When the spoken reply is on, a Tamil audio reply of the spoken verdict arrives after the text. If it is off, or the audio cannot be made, the text reply stands on its own.
+4. A typed or forwarded text gets the same text reply (and audio, when the spoken reply is on), with "What I heard" showing the text.
 5. If the input is 1 or 2 words, the reply also carries S-WA-MORE-DETAIL.
 6. If no words are heard, the only reply is S-WA-CANT-HEAR. If speech fails, times out or the note is too long, the only reply is S-WA-VOICE-DOWN.
 7. An image, sticker or other unsupported message gets S-WA-UNSUPPORTED.
@@ -122,7 +122,7 @@ Numbered sequentially across the document. Each line is checkable by an automate
 - AC-14 [M1] Given a check response, When it arrives, Then the text verdict is rendered in the DOM before any audio playback starts.
 - AC-15 [M1] Given a verdict of each level, When it is shown, Then Danger uses a red style, Suspicious an amber style and Not sure a grey style, and no verdict uses green.
 - AC-16 [M1] Given any verdict, When it is shown, Then the level, the one-line `headline_ta`, one chip per entry in `signs`, every `advice_ta` line, S-CALL-FAMILY, S-CALL-1930 (`href="tel:1930"`) and an S-REPORT link to `https://cybercrime.gov.in` are present.
-- AC-17 [M2] Given a response with `audio_base64`, When the text verdict has rendered, Then the audio plays automatically once and a replay button replays it on tap.
+- AC-17 [M2] Given `speak_enabled` is true, When the text verdict has rendered, Then the spoken verdict (from `audio_base64`, or from `POST /api/speak` when that is null) plays automatically once and a replay button replays it on tap. Given `speak_enabled` is false (the default), Then no audio plays and `POST /api/speak` is not called.
 - AC-18 [M1] Given a response with `audio_base64: null`, When the verdict is shown, Then no audio plays, no replay button is shown, and the text verdict is complete.
 
 ### J5. Family number
@@ -147,7 +147,7 @@ Numbered sequentially across the document. Each line is checkable by an automate
 
 ### Keyless mode
 - AC-33 [M1] Given no `SARVAM_API_KEY` and no `.env` file, When `docker compose up` runs on a fresh clone, Then the app starts and the main screen loads at http://localhost:8000.
-- AC-34 [M1] Given no `SARVAM_API_KEY`, When `GET /api/config` is called, Then it returns `{"voice_enabled": false}`.
+- AC-34 [M1] Given no `SARVAM_API_KEY`, When `GET /api/config` is called, Then it returns `{"voice_enabled": false, "speak_enabled": false}`.
 - AC-35 [M1] Given `voice_enabled` is false, When the main screen loads, Then the mic button shows S-NO-KEY and tapping it does not start recording.
 - AC-36 [M1] Given no `SARVAM_API_KEY`, When a typed text or a sample phrase is checked, Then a full verdict is returned with `audio_base64: null`.
 - AC-37 [M1] Given no `SARVAM_API_KEY`, When audio is posted to `POST /api/check` or text to `POST /api/speak`, Then the response is not a 5xx and carries S-NO-KEY (or S-VOICE-DOWN) as the notice, and the server keeps running.
@@ -176,18 +176,18 @@ Numbered sequentially across the document. Each line is checkable by an automate
 
 ### API behaviour
 - AC-56 [M1] Given the server is running, When `GET /api/health` is called, Then it returns 200.
-- AC-57 [M1] Given a key is set, When `GET /api/config` is called, Then it returns `{"voice_enabled": true}`.
+- AC-57 [M1] Given a key is set, When `GET /api/config` is called, Then it returns `voice_enabled: true`, and `speak_enabled` is true only when `SPOKEN_REPLY` is on.
 - AC-58 [M1] Given a multipart `POST /api/check` with only `text`, When it is processed, Then the text is trimmed and the response is 200 with `{heard, verdict, audio_base64, notice}`, where `heard` is the trimmed text.
 - AC-59 [M1] Given a `POST /api/check` with neither `text` nor `audio`, or with an empty trimmed `text`, When it is processed, Then the response is 400.
 - AC-60 [M1] Given a `POST /api/check` with both `text` and `audio`, When it is processed, Then the response is 400.
 - AC-61 [M1] Given `text` longer than 2,000 characters after trimming, When it is posted, Then the response is 400; the frontend box limits input to 2,000 characters.
 - AC-62 [M1] Given `audio` larger than 1 MB, When it is posted, Then the response is 413.
 - AC-63 [M1] Given an `audio` part whose content type is not `audio/*`, When it is posted, Then the response is 400.
-- AC-64 [M1] Given a fake synthesizer that raises an error or exceeds 6 s, When a check runs, Then the response is 200 with the full verdict, `audio_base64: null` and `notice` equal to S-VOICE-DOWN.
+- AC-64 [M1] Given a fake synthesizer that raises an error or exceeds the 60 s text-to-speech budget, When a check runs, Then the response is 200 with the full verdict, `audio_base64: null` and `notice` equal to S-VOICE-DOWN.
 - AC-65 [M1] Given `POST /api/speak` with `{text}`, When a fake synthesizer succeeds, Then audio bytes are returned; When it fails or times out, Then the response is not 5xx and the frontend shows S-VOICE-DOWN.
 - AC-66 [M1] Given any unexpected exception inside a request handler, When the request completes, Then the status is not 500 and the body carries a notice.
 - AC-67 [M1] Given an API error response, When the frontend receives it, Then it shows a notice on screen instead of a blank or broken screen.
-- AC-68 [M2] Given the real Sarvam services, When speech-to-text exceeds 8 s or text-to-speech exceeds 6 s, Then the call is abandoned and S-VOICE-DOWN is the notice.
+- AC-68 [M2] Given the real Sarvam services, When speech-to-text exceeds 8 s or text-to-speech exceeds 60 s, Then the call is abandoned and S-VOICE-DOWN is the notice.
 
 ### Accessibility and layout
 - AC-69 [M1] Given the main screen, When computed styles are read, Then all body and button text is 20 px or larger.
@@ -225,7 +225,7 @@ Tested through `handle_incoming` with a fake WhatsApp client, fake transcriber a
 
 ### WhatsApp webhook
 Tested through the FastAPI test client with the WhatsApp client and handler replaced by fakes.
-- AC-96 [M1] Given WhatsApp is not configured, When `GET` or `POST /api/whatsapp/webhook` is called, Then the response is 404, nothing is handled, and `GET /api/config` still returns only `{"voice_enabled": ...}`.
+- AC-96 [M1] Given WhatsApp is not configured, When `GET` or `POST /api/whatsapp/webhook` is called, Then the response is 404, nothing is handled, and `GET /api/config` still returns only `voice_enabled` and `speak_enabled`.
 - AC-97 [M1] Given WhatsApp is configured, When `GET /api/whatsapp/webhook` has `hub.mode=subscribe` and `hub.verify_token` equal to the configured token, Then the response is 200 with `hub.challenge` as `text/plain`.
 - AC-98 [M1] Given WhatsApp is configured, When the verify call has a wrong or missing token or another mode, Then the response is 403.
 - AC-99 [M1] Given WhatsApp is configured, When a `POST` has no `X-Hub-Signature-256` header or one that is not `sha256=` plus the HMAC-SHA256 of the raw body under the app secret, Then the response is 403 and no message is scheduled or sent.
@@ -259,6 +259,15 @@ On WhatsApp we will not:
 
 Also out of scope for this build: no deployment, no live link, no user accounts or login, no work beyond M2.
 
+### Added after scope
+
+These were added during the build, are covered by tests, and do not change the journeys above:
+- **Spoken reply switch:** `SPOKEN_REPLY` (off by default) turns the spoken verdict on for both the web app and WhatsApp; `GET /api/config` reports it as `speak_enabled`.
+- **Public host guard:** requests arriving through a public tunnel host (`PUBLIC_HOST_SUFFIXES`, default `trycloudflare.com`) can reach only the WhatsApp webhook.
+- **Webhook log hygiene:** access-log lines for the webhook path are dropped, because its query holds the verify token, and WhatsApp delivery statuses are logged as codes only, without recipient data.
+- **Media host allowlist:** voice notes are downloaded only from Meta's media hosts.
+- **Held-out evaluation:** `backend/eval/` holds 54 labelled messages and a report of how the rules score them (from `backend/`: `python -m eval.run_eval`).
+
 ## 5. Open questions
 
 - The Tamil wording of every string is a draft until the project owner's native review. Assumption: tests reference string constants, so wording changes do not break them.
@@ -270,7 +279,7 @@ Also out of scope for this build: no deployment, no live link, no user accounts 
 - Over-length text (AC-61) and non-audio uploads (AC-63) return 400; the limits were given but the status codes were not.
 - Doing text-to-speech inside `POST /api/check` may delay the text verdict on the voice path. Assumption: if it does, the response returns `audio_base64: null` and the frontend calls `POST /api/speak`; the API contract stays the same.
 - Sarvam acceptance of browser WebM/Opus audio, the exact request fields and Tamil accuracy for older voices are unconfirmed until the first live test in M2. If older-voice accuracy is poor, the flow stays and relies on editing "What I heard".
-- With voice enabled, typed checks also return spoken audio (AC-17 applies to both paths).
+- With voice and the spoken reply enabled, typed checks also return spoken audio (AC-17 applies to both paths).
 - "Too long" for a voice note has no measured duration: we do not decode audio. Assumption: a note is too long when it exceeds `whatsapp_max_audio_bytes` or Sarvam rejects it (its synchronous speech-to-text may refuse clips over about 30 s); both give S-WA-VOICE-DOWN (AC-85, AC-86).
 - A failed voice-note download could be read as "send nothing". Assumption: it sends S-WA-VOICE-DOWN so the person is never left without a reply (AC-86).
 - The S-WA-MORE-DETAIL wording was not given. Assumption: the same meaning as S-MORE-DETAIL.

@@ -4,10 +4,10 @@ import logging
 
 import httpx
 import pytest
-from app import main, scam_rules, whatsapp_client
+from app import main, scam_rules, whatsapp_bot, whatsapp_client
 from app.config import Settings, get_settings
-from app.speech import get_synthesizer, get_transcriber
-from fakes import FakeSynthesizer, FakeTranscriber
+from app.speech import Transcript, get_synthesizer, get_transcriber
+from fakes import FakeSynthesizer, FakeTranscriber, FakeWhatsAppClient
 from fastapi.testclient import TestClient
 
 
@@ -107,3 +107,60 @@ def test_privacy_logs_whatsapp_client_never_logs_media_id_recipient_or_body(
     for item in (media_id, signed_part, recipient, body_text, "wa-token"):
         assert item not in all_logs
     assert not [r for r in caplog.records if r.name in {"httpx", "httpcore"} and r.levelno < 30]
+
+
+def test_privacy_logs_family_card_flow_never_logs_card_text_number_or_heard_text(
+    client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    recipient = "919876500777"
+    heard_secret = "SECRET_CARD_FLOW_HEARD_7788 Digital arrest CBI call, share OTP now"
+    caplog.set_level(logging.DEBUG)
+    wa = FakeWhatsAppClient()
+    msg = whatsapp_bot.Incoming("wamid.card", recipient, "text", text=heard_secret)
+    asyncio.run(
+        whatsapp_bot.handle_incoming(
+            msg,
+            Settings(sarvam_api_key="live-key"),
+            FakeTranscriber(""),
+            FakeSynthesizer(b"ID3SECRET"),
+            wa,
+        )
+    )
+
+    sent = [body for name, (_, body) in wa.calls if name == "send_text"]
+    assert len(sent) == 2
+    all_logs = "\n".join(record.getMessage() for record in caplog.records)
+    assert "channel=whatsapp" in all_logs
+    for item in (recipient, "SECRET_CARD_FLOW_HEARD_7788", *sent):
+        assert str(item) not in all_logs
+
+
+def test_privacy_logs_english_and_unsupported_voice_notes_leak_nothing(
+    client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    recipient = "919876500888"
+    english_secret = "SECRET_ENGLISH_VOICE_7712 the police said I must share my OTP"
+    other_secret = "SECRET_OTHER_LANGUAGE_VOICE_3344"
+    caplog.set_level(logging.DEBUG)
+    wa = FakeWhatsAppClient(download_result=(b"RAW_VOICE_BYTES_MARKER_55", "audio/ogg"))
+    settings = Settings(sarvam_api_key="live-key")
+    for text, code in ((english_secret, "en-IN"), (other_secret, "hi-IN")):
+        msg = whatsapp_bot.Incoming(
+            "wamid.lang", recipient, "audio", media_id="m1", mime="audio/ogg"
+        )
+        transcriber = FakeTranscriber("", detected=Transcript(text, code, 0.93))
+        asyncio.run(
+            whatsapp_bot.handle_incoming(
+                msg, settings, transcriber, FakeSynthesizer(b"ID3SECRET"), wa
+            )
+        )
+
+    sent = [args[1] for name, args in wa.calls if name == "send_text"]
+    assert len(sent) == 3
+    all_logs = "\n".join(record.getMessage() for record in caplog.records)
+    assert "reply_lang=en lang_code=en-IN lang_p=0.93" in all_logs
+    assert "reply_lang=unsupported lang_code=hi-IN lang_p=0.93" in all_logs
+    for item in (recipient, "SECRET_ENGLISH_VOICE_7712", other_secret, "RAW_VOICE_BYTES", *sent):
+        assert str(item) not in all_logs

@@ -39,6 +39,10 @@ class Cue:
     rule_id: str
     group: Group
     stems: tuple[str, ...]
+    # Latin words that start other everyday words ("polic" in "policy", "court" in "courtesy").
+    # Each must equal a token, or a token plus a plural or Tanglish ending from
+    # _SHORT_STEM_SUFFIXES, the same test short stems get.
+    word_stems: tuple[str, ...] = ()
 
 
 # Every stem is stored pre-normalised (NFC, casefolded, letters/digits/combining marks only,
@@ -215,7 +219,21 @@ CUES: tuple[Cue, ...] = (
             "creditcard",
             "expirydate",
             "ifsc",
-            "ஆதார்",
+            "ஆதார்எண்",
+            "ஆதார்நம்பர",
+            "ஆதார்கார்டுகொடு",
+            "ஆதார்கார்டுகுடு",
+            "ஆதார்கார்டுஅனுப்ப",
+            "ஆதார்கார்டுசொல்ல",
+            "ஆதார்கார்டுஷேர்",
+            "ஆதார்விவரம்",
+            "ஆதார்டீடெயில்",
+            "ஆதார்ஓடிபி",
+            "ஆதார்சொல்ல",
+            "ஆதார்கொடு",
+            "ஆதார்குடு",
+            "ஆதார்அனுப்ப",
+            "ஆதார்ஷேர்",
             "பான்கார்டு",
             "பேன்கார்டு",
             "வங்கிவிவரம்",
@@ -237,25 +255,25 @@ CUES: tuple[Cue, ...] = (
             "cid",
             "police",
             "polees",
-            "polic",
-            "customs",
-            "custom",
-            "court",
-            "warrant",
             "arrest",
             "arrested",
             "parcel",
             "courier",
-            "drugs",
-            "drug",
             "narcotics",
             "mdma",
             "passport",
             "cybercrime",
             "cybercell",
-            "trai",
             "simblock",
             "moneylaundering",
+            # The drugs-parcel and Mumbai-police script. Also in news and everyday talk, so these
+            # raise suspicion but never reach danger without an ask or pressure cue.
+            "drugsparcel",
+            "drugparcel",
+            "mumbaipolice",
+            "போதைபொருள்பார்சல்",
+            "போதைப்பொருள்பார்சல்",
+            "மும்பைபோலீஸ்",
             "போலீஸ்",
             "காவல்",
             "சிபிஐ",
@@ -271,6 +289,17 @@ CUES: tuple[Cue, ...] = (
             "போதை",
             "வழக்கு",
             "சைபர்செல்",
+        ),
+        word_stems=(
+            "polic",
+            "polis",
+            "customs",
+            "custom",
+            "court",
+            "warrant",
+            "drugs",
+            "drug",
+            "trai",
         ),
     ),
     Cue(
@@ -291,6 +320,17 @@ CUES: tuple[Cue, ...] = (
             "டிஜிடல்அரெஸ்ட்",
             "டிஜிட்டல்அரஸ்ட்",
             "வீடியோகால்கைது",
+            # The script behind a digital arrest includes an order not to cut the video call.
+            # Only the negative forms are listed: "call cut panna poren" is a harmless "I will
+            # hang up", and "don't cut" in the imperative is too common between family members.
+            "callcutpannama",
+            "callcutpannaama",
+            "callacutpannama",
+            "callacutpannaama",
+            "callahcutpannama",
+            "callahcutpannaama",
+            "காலகட்பண்ணாம",
+            "கால்கட்பண்ணாம",
         ),
     ),
     Cue(
@@ -547,6 +587,12 @@ CUES: tuple[Cue, ...] = (
             "cutpannadha",
             "cutpannathinga",
             "cutpannadhe",
+            "callcutpannakudathu",
+            "callcutpannakoodathu",
+            "callacutpannakudathu",
+            "callacutpannakoodathu",
+            "callahcutpannakudathu",
+            "callahcutpannakoodathu",
             "போனைகட்பண்ணாதீங்க",
             "கட்பண்ணாதீங்க",
             "கட்பண்ணாதே",
@@ -554,6 +600,8 @@ CUES: tuple[Cue, ...] = (
             "இணைப்பைதுண்டிக்காதீங்க",
             "லைன்லயேஇருங்க",
             "கால்லயேஇருங்க",
+            "வீடியோகால்லயேஇருங்க",
+            "கால்லவந்துஉக்காருங்க",
         ),
     ),
     Cue(
@@ -574,6 +622,14 @@ CUES: tuple[Cue, ...] = (
             "sollathinga",
             "solladhe",
             "யார்கிட்டயும்சொல்லாதீங்க",
+            "யார்கிட்டயும்சொல்லக்கூடாது",
+            "யாருகிட்டயும்சொல்லாதீங்க",
+            "யாருகிட்டயும்சொல்லக்கூடாது",
+            "yaarukittayumsollakudathu",
+            "yaarukittayumsollakoodathu",
+            "yaarukittayumsollatheenga",
+            "yaarukittayumsolladheenga",
+            "yaarukittayumsolladha",
             "யாரிடமும்சொல்லாதீர்கள்",
             "யாரிடமும்சொல்லாதே",
             "ரகசியமா",
@@ -612,7 +668,341 @@ CUES: tuple[Cue, ...] = (
     ),
 )
 
+# The secrecy cue minus its bare "secret" stem, which also matches "secretary". The level rule
+# adds "secret" back as a whole word.
+_SECRECY_CUE_WITHOUT_SECRET = Cue(
+    rule_id="PRESSURE_SECRET",
+    group="PRESSURE",
+    stems=tuple(
+        stem
+        for cue in CUES
+        if cue.rule_id == "PRESSURE_SECRET"
+        for stem in cue.stems
+        if stem != "secret"
+    ),
+)
+
 _HIGH_RISK_SOLO_RULES = frozenset({"PRETEXT_DIGITAL_ARREST", "ASK_REMOTE_APP"})
+# A police story plus "stay on the call" or "tell no one" is the digital-arrest pattern. The level
+# rule uses its own narrow authority words, not the police cue: that cue's substring stems also
+# match "customer", "policy" and parcel or courier talk, which bank and insurer notices contain.
+# Latin words must equal a whole token (or two joined tokens); Tamil-script stems may start a token
+# because Tamil suffixes attach to the word ("சிபிஐ-ல", "போலீஸ்கிட்ட").
+_AUTHORITY_WORDS = frozenset(
+    {
+        "police", "polees", "polis", "cbi", "ncb", "customs", "arrest", "arrested",
+        "warrant", "narcotics", "cybercrime", "cybercell", "moneylaundering", "digitalarrest",
+        "mumbaipolice", "enforcementdirectorate",
+    }
+)  # fmt: skip
+_AUTHORITY_TAMIL_STEMS = (
+    "போலீஸ்",
+    "போலீசு",
+    "சிபிஐ",
+    "கைது",
+    "வாரண்ட்",
+    "சுங்கத்துறை",
+    "நார்காட்டிக்ஸ்",
+    "சைபர்செல்",
+)
+_SECRET_WORDS = frozenset({"secret", "secretly"})
+
+# Words that show a message is about a call, message or request, in Tamil script, Tanglish and
+# English. A message with none of them and no scam cue is probably not about a contact at all.
+# The list is deliberately wide: a false hit only means the person gets the normal verdict reply.
+# Every stem is stored pre-normalised, like the cue stems.
+CONTEXT_STEMS: tuple[str, ...] = (
+    # call, phone, number
+    "call",
+    "phone",
+    "fone",
+    "mobile",
+    "number",
+    "contact",
+    "pannanga",
+    "pannunga",
+    "kooptaanga",
+    "kooptanga",
+    "kuptanga",
+    "போன்",
+    "ஃபோன்",
+    "ஃபோன",
+    "மொபைல்",
+    "அழைப்",
+    "அழைத்",
+    "கூப்பிட",
+    "கூப்பிடு",
+    "கால்",
+    "தொடர்பு",
+    "நம்பர்",
+    # message, SMS, WhatsApp, mail, link, app
+    "message",
+    "messej",
+    "msg",
+    "sms",
+    "whatsapp",
+    "watsapp",
+    "whatsap",
+    "email",
+    "mail",
+    "link",
+    "app",
+    "apk",
+    "text",
+    "voicenote",
+    "மெசேஜ்",
+    "மெசேஜ",
+    "செய்தி",
+    "எஸ்எம்எஸ்",
+    "வாட்ஸ்அப்",
+    "வாட்ஸப்",
+    "வாட்சப்",
+    "லிங்க்",
+    "லிங்க",
+    "ஆப்",
+    "மெயில்",
+    "இமெயில்",
+    # said, asked, told, wants
+    "said",
+    "asked",
+    "asking",
+    "told",
+    "tell",
+    "demand",
+    "request",
+    "urgent",
+    "sonnanga",
+    "sonnaanga",
+    "sonnar",
+    "sonnaru",
+    "kettanga",
+    "kettaanga",
+    "kettaar",
+    "kettaru",
+    "kekkuraanga",
+    "kekkuranga",
+    "சொன்னா",
+    "சொல்லச்",
+    "கேட்டா",
+    "கேட்கிறா",
+    "கேட்கிற",
+    "கேட்டு",
+    # bank, money, OTP, cards, accounts
+    "bank",
+    "account",
+    "atm",
+    "card",
+    "kyc",
+    "loan",
+    "money",
+    "cash",
+    "paisa",
+    "panam",
+    "kaasu",
+    "kasu",
+    "rupee",
+    "rupai",
+    "payment",
+    "pay",
+    "upi",
+    "otp",
+    "pin",
+    "password",
+    "aadhaar",
+    "aadhar",
+    "refund",
+    "lottery",
+    "prize",
+    "வங்கி",
+    "பேங்க்",
+    "கணக்கு",
+    "அட்டை",
+    "கார்டு",
+    "பணம்",
+    "காசு",
+    "ரூபாய்",
+    "பணத்",
+    "ஓடிபி",
+    "ஆதார்",
+    "பாஸ்வேர்ட்",
+    "கடவுச்சொல்",
+    "பரிசு",
+    "கடன்",
+    # police, courier, officials, services
+    "police",
+    "polees",
+    "cbi",
+    "court",
+    "officer",
+    "courier",
+    "parcel",
+    "delivery",
+    "customs",
+    "electricity",
+    "insurance",
+    "sim",
+    "போலீஸ்",
+    "காவல்",
+    "நீதிமன்ற",
+    "கூரியர்",
+    "பார்சல்",
+    "அதிகாரி",
+    "மின்சார",
+    "காப்பீடு",
+)
+
+GREETING_STEMS: tuple[str, ...] = (
+    "hi",
+    "hello",
+    "hey",
+    "helo",
+    "hallo",
+    "vanakkam",
+    "vanakam",
+    "vannakam",
+    "namaste",
+    "namaskaram",
+    "namaskar",
+    "வணக்கம்",
+    "வணக்கமுங்க",
+    "நமஸ்காரம்",
+    "நமஸ்தே",
+)
+
+_MAX_GREETING_WORDS = 3
+
+# Words that say the person has already sent or paid money, in Tamil script, Tanglish and English.
+# Every stem is stored pre-normalised. Stems in _PAID_WHOLE_WORDS must equal a whole word, so
+# "paid" does not fire on "unpaid" or "prepaid". The other stems match inside the compact text,
+# which joins the words, so "sent money" is stored as "sentmoney" and "gpay pannitten" as
+# "gpaypannit".
+PAID_STEMS: tuple[str, ...] = (
+    # English
+    "paid",
+    "transferred",
+    "transfered",
+    "sentmoney",
+    "sentthemoney",
+    "sentrupees",
+    "sentrs",
+    # Tanglish: sent, paid, put in
+    "anuppiten",
+    "anuppitten",
+    "anupiten",
+    "anupitten",
+    "anuppinen",
+    "anupinen",
+    "kattiten",
+    "kattitten",
+    "pottuten",
+    "pottutten",
+    "potuten",
+    # gpay, phonepe or upi, then "pannitten" (did it)
+    "gpaypannit",
+    "phonepepannit",
+    "upipannit",
+    # Tamil script: sent, paid, put in
+    "அனுப்பிட்டேன்",
+    "அனுப்பினேன்",
+    "அனுப்பிவிட்டேன்",
+    "கட்டிட்டேன்",
+    "கட்டிவிட்டேன்",
+    "போட்டுட்டேன்",
+    "போட்டுவிட்டேன்",
+)
+
+_PAID_WHOLE_WORDS = frozenset({"paid", "transferred", "transfered"})
+
+# "sent 20000", "sent Rs 5000", "sent ₹5,000": the past tense "sent" straight before an amount.
+# The normaliser turns "₹" into a break and "5,000" into "5" and "000", so these words may sit
+# between "sent" and the first digit token.
+_SENT_CURRENCY_WORDS = frozenset({"rs", "rupees", "rupee", "inr"})
+
+# "was not paid", "never sent" and "didn't pay" say money has not gone out.
+_PAYMENT_VERBS = frozenset({"paid", "sent", "transferred", "transfered"})
+_NEGATION_WORDS = frozenset({"not", "never", "didnt", "wasnt", "hasnt", "havent", "isnt"})
+_NEGATION_FILLERS = frozenset({"yet", "even", "still"})
+_NEGATION_STEMS = frozenset({"didn", "wasn", "hasn", "haven", "hadn", "isn", "weren"})
+
+
+def _token_matches_stem(stem: str, tok: str) -> bool:
+    if len(stem) <= _SHORT_STEM_MAX_LEN:
+        return _short_stem_matches(stem, tok)
+    return stem in tok
+
+
+def has_call_context(text: str) -> bool:
+    """Return True when text mentions a call, message, request, bank or similar contact word."""
+    tokens = normalise_tokens(text)
+    compact = "".join(tokens)
+    for stem in CONTEXT_STEMS:
+        if len(stem) <= _SHORT_STEM_MAX_LEN:
+            if any(_short_stem_matches(stem, tok) for tok in tokens):
+                return True
+        elif stem in compact:
+            return True
+    return False
+
+
+def is_greeting(text: str) -> bool:
+    """Return True when text is at most three words and every word is a greeting."""
+    if word_count(text) > _MAX_GREETING_WORDS:
+        return False
+    tokens = normalise_tokens(text)
+    if not tokens:
+        return False
+    return all(any(_token_matches_stem(stem, tok) for stem in GREETING_STEMS) for tok in tokens)
+
+
+def payment_made(text: str) -> bool:
+    """Return True when text says the person has already sent or paid money."""
+    tokens = _without_negated_payments(normalise_tokens(text))
+    compact = "".join(tokens)
+    for stem in PAID_STEMS:
+        if stem in _PAID_WHOLE_WORDS:
+            if stem in tokens:
+                return True
+        elif stem in compact:
+            return True
+    return _sent_amount(tokens)
+
+
+def _without_negated_payments(tokens: list[str]) -> list[str]:
+    """Drop "paid", "sent" and "transferred" that follow a negation, as in "was not paid"."""
+    kept: list[str] = []
+    for index, token in enumerate(tokens):
+        if token in _PAYMENT_VERBS and _negated(tokens, index):
+            continue
+        kept.append(token)
+    return kept
+
+
+def _negated(tokens: list[str], index: int) -> bool:
+    # Look back over "yet", "even" and "still": "have not yet paid", "haven't even paid".
+    back = index - 1
+    while back >= 0 and tokens[back] in _NEGATION_FILLERS:
+        back -= 1
+    if back < 0:
+        return False
+    index = back + 1
+    prev = tokens[back]
+    if prev in _NEGATION_WORDS:
+        return True
+    # The normaliser splits "didn't" into "didn" and "t".
+    return prev == "t" and index >= 2 and tokens[index - 2] in _NEGATION_STEMS
+
+
+def _sent_amount(tokens: list[str]) -> bool:
+    """Return True when "sent" is followed by an amount, with an optional currency word."""
+    for index, token in enumerate(tokens):
+        if token != "sent":
+            continue
+        nxt = index + 1
+        if nxt < len(tokens) and tokens[nxt] in _SENT_CURRENCY_WORDS:
+            nxt += 1
+        if nxt < len(tokens) and tokens[nxt].isdigit():
+            return True
+    return False
 
 
 def normalise_tokens(text: str) -> list[str]:
@@ -650,17 +1040,43 @@ def _cue_matches(cue: Cue, tokens: list[str], compact: str) -> bool:
                 return True
         elif stem in compact:
             return True
+    return any(_short_stem_matches(stem, tok) for stem in cue.word_stems for tok in tokens)
+
+
+def _has_authority(matched_ids: set[str], tokens: list[str]) -> bool:
+    if "PRETEXT_DIGITAL_ARREST" in matched_ids:
+        return True
+    for index, token in enumerate(tokens):
+        if token in _AUTHORITY_WORDS or token.startswith(_AUTHORITY_TAMIL_STEMS):
+            return True
+        if index + 1 < len(tokens) and token + tokens[index + 1] in _AUTHORITY_WORDS:
+            return True
     return False
 
 
-def _pick_level(matched_ids: set[str], matched_groups: set[Group]) -> Level:
+def _has_pressure(matched_ids: set[str], tokens: list[str], compact: str) -> bool:
+    """Return True for "stay on the call" or secrecy, with "secret" only as a whole word."""
+    if "PRESSURE_STAY_ON_CALL" in matched_ids:
+        return True
+    if _SECRET_WORDS.intersection(tokens):
+        return True
+    return _cue_matches(_SECRECY_CUE_WITHOUT_SECRET, tokens, compact)
+
+
+def _digital_arrest_pattern(matched_ids: set[str], tokens: list[str], compact: str) -> bool:
+    return _has_authority(matched_ids, tokens) and _has_pressure(matched_ids, tokens, compact)
+
+
+def _pick_level(
+    matched_ids: set[str], matched_groups: set[Group], digital_arrest_pattern: bool = False
+) -> Level:
     if not matched_ids:
         return "not_sure"
     if matched_ids & _HIGH_RISK_SOLO_RULES:
         return "danger"
-    if "ASK" in matched_groups and (
-        "PRETEXT" in matched_groups or "PRESSURE" in matched_groups
-    ):
+    if "ASK" in matched_groups and ("PRETEXT" in matched_groups or "PRESSURE" in matched_groups):
+        return "danger"
+    if digital_arrest_pattern:
         return "danger"
     return "suspicious"
 
@@ -705,7 +1121,8 @@ def check(text: str) -> Verdict:
             matched_ids.append(cue.rule_id)
             matched_groups.add(cue.group)
 
-    level = _pick_level(set(matched_ids), matched_groups)
+    ids = set(matched_ids)
+    level = _pick_level(ids, matched_groups, _digital_arrest_pattern(ids, tokens, compact))
     rule_ids = tuple(matched_ids)
     signs = tuple(texts_ta.SIGNS[rule_id] for rule_id in rule_ids)
     headline_ta = texts_ta.HEADLINES[level]

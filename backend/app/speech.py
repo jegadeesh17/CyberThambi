@@ -2,7 +2,9 @@
 
 import base64
 import binascii
-from typing import Annotated, Protocol
+import math
+from dataclasses import dataclass
+from typing import Annotated, Any, Protocol
 
 import httpx
 from fastapi import Depends, Request
@@ -12,6 +14,8 @@ from app.config import Settings, get_settings
 SARVAM_STT_URL = "https://api.sarvam.ai/speech-to-text"
 SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
 TAMIL_LANGUAGE_CODE = "ta-IN"
+# Asks Sarvam to detect the spoken language instead of assuming one.
+DETECT_LANGUAGE_CODE = "unknown"
 # Must not be shorter than Settings.tts_timeout_s, or the HTTP call is cut off first.
 TTS_HTTP_TIMEOUT_S = 60.0
 
@@ -29,16 +33,27 @@ def _upload_filename(mime: str) -> str:
     return _MIME_FILENAMES.get(base_mime, "audio.bin")
 
 
+@dataclass(frozen=True)
+class Transcript:
+    """Transcribed text plus the language the speech provider detected, when it said."""
+
+    text: str
+    language_code: str | None
+    language_probability: float | None
+
+
 class Transcriber(Protocol):
     """Speech-to-text boundary."""
 
     async def transcribe(self, audio: bytes, mime: str) -> str: ...
 
+    async def transcribe_detect(self, audio: bytes, mime: str) -> Transcript: ...
+
 
 class Synthesizer(Protocol):
     """Text-to-speech boundary returning audio bytes (WAV expected)."""
 
-    async def synthesize(self, text_ta: str) -> bytes: ...
+    async def synthesize(self, text: str, language_code: str = TAMIL_LANGUAGE_CODE) -> bytes: ...
 
 
 class SpeechError(Exception):
@@ -58,6 +73,19 @@ class SarvamTranscriber:
         self._client = client
 
     async def transcribe(self, audio: bytes, mime: str) -> str:
+        payload = await self._request(audio, mime, TAMIL_LANGUAGE_CODE)
+        return payload["transcript"]
+
+    async def transcribe_detect(self, audio: bytes, mime: str) -> Transcript:
+        """Transcribe with language auto-detection; language fields may be missing or null."""
+        payload = await self._request(audio, mime, DETECT_LANGUAGE_CODE)
+        return Transcript(
+            text=payload["transcript"],
+            language_code=_clean_language_code(payload.get("language_code")),
+            language_probability=_clean_probability(payload.get("language_probability")),
+        )
+
+    async def _request(self, audio: bytes, mime: str, language_code: str) -> dict[str, Any]:
         content_type = mime.strip() or "audio/webm"
         filename = _upload_filename(content_type)
         try:
@@ -65,7 +93,7 @@ class SarvamTranscriber:
                 SARVAM_STT_URL,
                 headers={"api-subscription-key": self._api_key},
                 files={"file": (filename, audio, content_type)},
-                data={"model": self._model, "language_code": TAMIL_LANGUAGE_CODE},
+                data={"model": self._model, "language_code": language_code},
                 timeout=8.0,
             )
         except httpx.HTTPError as exc:
@@ -82,7 +110,20 @@ class SarvamTranscriber:
         if not isinstance(payload, dict) or not isinstance(payload.get("transcript"), str):
             raise SpeechError("stt_missing_transcript")
 
-        return payload["transcript"]
+        return payload
+
+
+def _clean_language_code(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    return value.strip() or None
+
+
+def _clean_probability(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) and 0.0 <= number <= 1.0 else None
 
 
 class SarvamSynthesizer:
@@ -102,10 +143,10 @@ class SarvamSynthesizer:
         self._client = client
         self._output_codec = output_codec
 
-    async def synthesize(self, text_ta: str) -> bytes:
+    async def synthesize(self, text: str, language_code: str = TAMIL_LANGUAGE_CODE) -> bytes:
         request_json: dict[str, str] = {
-            "text": text_ta,
-            "target_language_code": TAMIL_LANGUAGE_CODE,
+            "text": text,
+            "target_language_code": language_code,
             "speaker": self._speaker,
             "model": self._model,
         }
@@ -150,7 +191,10 @@ class DisabledSpeech:
     async def transcribe(self, audio: bytes, mime: str) -> str:
         raise SpeechDisabled("speech_disabled")
 
-    async def synthesize(self, text_ta: str) -> bytes:
+    async def transcribe_detect(self, audio: bytes, mime: str) -> Transcript:
+        raise SpeechDisabled("speech_disabled")
+
+    async def synthesize(self, text: str, language_code: str = TAMIL_LANGUAGE_CODE) -> bytes:
         raise SpeechDisabled("speech_disabled")
 
 

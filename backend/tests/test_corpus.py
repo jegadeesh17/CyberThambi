@@ -4,9 +4,7 @@ from app import scam_rules
 FORBIDDEN_SAFE_WORDS = ("safe", "பாதுகாப்பானது", "paadhugaappu")
 
 # Each entry: (phrase, expected_level, must_include_rule_ids, script_tag, is_asr_error)
-SCAM_CORPUS_DETAILS: tuple[
-    tuple[str, scam_rules.Level, tuple[str, ...], str, bool], ...
-] = (
+SCAM_CORPUS_DETAILS: tuple[tuple[str, scam_rules.Level, tuple[str, ...], str, bool], ...] = (
     # --- Tamil script ---
     (
         "உங்க வங்கி கணக்கு முடக்கப்படும், உடனே ஓடிபி சொல்லுங்க",
@@ -101,7 +99,7 @@ SCAM_CORPUS_DETAILS: tuple[
     ),
     (
         "ரகசியமா வச்சுக்கோங்க, போனை கட் பண்ணாதீங்க, சைபர்செல் கோர்ட் நடவடிக்கை எடுக்கும்",
-        "suspicious",
+        "danger",
         ("PRESSURE_SECRET", "PRESSURE_STAY_ON_CALL", "PRETEXT_POLICE", "PRESSURE_THREAT"),
         "ta",
         False,
@@ -365,8 +363,7 @@ HARMLESS_CORPUS: tuple[str, ...] = (
 )
 
 SCAM_CORPUS = [
-    (phrase, level, rule_ids)
-    for phrase, level, rule_ids, _script, _asr in SCAM_CORPUS_DETAILS
+    (phrase, level, rule_ids) for phrase, level, rule_ids, _script, _asr in SCAM_CORPUS_DETAILS
 ]
 
 

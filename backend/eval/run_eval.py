@@ -110,9 +110,15 @@ def main(argv: list[str] | None = None) -> int:
     """Print the report. Always returns 0."""
     parser = argparse.ArgumentParser(description="Held-out accuracy report for the scam rules.")
     parser.add_argument("--json", action="store_true", help="print the summary as JSON")
+    parser.add_argument(
+        "--dataset",
+        type=Path,
+        default=DATASET_PATH,
+        help="JSON file of items to score (default: heldout.json)",
+    )
     args = parser.parse_args(argv)
 
-    summary = summarise(load_items())
+    summary = summarise(load_items(args.dataset))
     if args.json:
         print(json.dumps(summary, indent=2, ensure_ascii=False))
     else:

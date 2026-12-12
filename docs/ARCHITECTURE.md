@@ -2,6 +2,7 @@
 
 Status: FROZEN (2026-11-28)
 Amended 2026-11-29 by ADR-0014
+Corrected 2026-11-30 to match the shipped code (timeouts, config response, public host guard, file list); no contract change
 
 How Cyber Thambi is built: stack, modules, API contract, tests and setup. Requirements live in [the spec](SPEC.md); the reasons behind each choice live in [the decision records](DECISIONS.md). From here on, this document changes only together with a new decision record that supersedes the one it changes.
 
@@ -96,7 +97,9 @@ backend/tests/               pytest: conftest.py, fakes.py, test_scam_rules.py, 
                              test_samples.py, test_api_check.py, test_api_speak.py,
                              test_privacy_logs.py, test_structure.py, test_speech.py,
                              test_config.py, test_whatsapp_client.py, test_whatsapp_bot.py,
-                             test_api_whatsapp.py, test_live_sarvam.py (slow)
+                             test_api_whatsapp.py, test_public_host_guard.py,
+                             test_eval_heldout.py, test_smoke.py, test_live_sarvam.py (slow)
+backend/eval/                held-out set (heldout.json) and run_eval.py, a report, not a gate
 frontend/src/                main.tsx, App.tsx, texts.ts, styles.css; *.test.ts(x) sit next to their code
 frontend/src/api/            types, httpClient, mockClient, mockVerdicts, mockAudio, select, ApiProvider
 frontend/src/components/     one file per screen component, plus Modal and Icon
@@ -167,7 +170,7 @@ class SpeechDisabled(SpeechError): ...      # no key configured
 | Adapter | Behaviour |
 |---|---|
 | `SarvamTranscriber(api_key, model, client)` | Sends the bytes from memory as a multipart `file` with `language_code=ta-IN` to Sarvam speech-to-text and returns the transcript. The upload filename follows the mime type with parameters (`; codecs=opus`) stripped: `audio/ogg` → `audio.ogg`, `audio/webm` → `audio.webm`, `audio/mpeg` → `audio.mp3`, `audio/mp4` or `audio/aac` → `audio.m4a`, anything else → `audio.bin`. The full mime is still sent as the content type. httpx timeout 8 s. |
-| `SarvamSynthesizer(api_key, model, speaker, client, output_codec: str \| None = None)` | Sends `text_ta` with `target_language_code=ta-IN` to Sarvam text-to-speech and returns the decoded audio bytes. When `output_codec` is set, the request JSON adds `"output_audio_codec": output_codec`; when it is None the request is unchanged, so the web path keeps getting WAV. httpx timeout 6 s. |
+| `SarvamSynthesizer(api_key, model, speaker, client, output_codec: str \| None = None)` | Sends `text_ta` with `target_language_code=ta-IN` to Sarvam text-to-speech and returns the decoded audio bytes. When `output_codec` is set, the request JSON adds `"output_audio_codec": output_codec`; when it is None the request is unchanged, so the web path keeps getting WAV. httpx timeout 60 s (`TTS_HTTP_TIMEOUT_S`, kept no shorter than `tts_timeout_s`). |
 | `DisabledSpeech` | Implements both protocols. Every call raises `SpeechDisabled`. Used when `SARVAM_API_KEY` is unset. |
 | `FakeTranscriber(result, delay_s=0)`, `FakeSynthesizer(result, delay_s=0)` | Live in `backend/tests/fakes.py`. `result` is a value or an exception to raise. Each fake records its calls. |
 
@@ -194,6 +197,7 @@ The exact Sarvam request fields and model names are confirmed in S1 (see [Open q
 | `WHATSAPP_VERIFY_TOKEN` (`whatsapp_verify_token`) | unset | Any long random string you choose; also typed into the webhook settings |
 | `WHATSAPP_APP_SECRET` (`whatsapp_app_secret`) | unset | Signs webhook calls. App settings → Basic. |
 | `WHATSAPP_GRAPH_VERSION` (`whatsapp_graph_version`) | `v23.0` | Graph API version in every URL |
+| `PUBLIC_HOST_SUFFIXES` (`public_host_suffixes`) | `trycloudflare.com` | Comma-separated Host suffixes treated as a public tunnel. Requests on these hosts reach only the WhatsApp webhook; everything else gets 404. |
 
 `whatsapp_enabled` is a property: true only when the access token, phone number id, verify token and app secret are all non-blank.
 
@@ -261,7 +265,7 @@ Response 200:
 | Text, 3+ words, voice on, TTS succeeds | 200 | trimmed text | `check(heard)` | base64 audio | null |
 | Text, no key | 200 | trimmed text | `check(heard)` | null | null |
 | Text or transcript with 1-2 words | 200 | as given | `check(heard)` | as for a normal check | `more_detail` |
-| Verdict built, TTS fails or exceeds 6 s | 200 | as given | `check(heard)` | null | `voice_down` (`more_detail` takes priority) |
+| Verdict built, TTS fails or exceeds 60 s | 200 | as given | `check(heard)` | null | `voice_down` (`more_detail` takes priority) |
 | Audio, no key | 200 | `""` | null | null | `no_key` |
 | Audio, STT fails or exceeds 8 s | 200 | `""` | null | null | `voice_down` |
 | Audio, transcript empty or whitespace | 200 | `""` | null | null | `cant_hear` |
@@ -279,7 +283,7 @@ Used when the check response has no audio (see [Spoken verdict timing](#spoken-v
 | Spoken reply off (`SPOKEN_REPLY` unset, the default) | 200 | `{"audio_base64": null, "notice": null}`, Sarvam is not called |
 | Synthesis succeeds | 200 | `{"audio_base64": "<base64 audio>", "notice": null}` |
 | Spoken reply on, no key | 200 | `{"audio_base64": null, "notice": "no_key"}` |
-| Fails or exceeds 6 s | 200 | `{"audio_base64": null, "notice": "voice_down"}` |
+| Fails or exceeds 60 s | 200 | `{"audio_base64": null, "notice": "voice_down"}` |
 | Missing, empty or over-length text, or not JSON | 400 | error body |
 
 The audio comes back base64-encoded in JSON, not as a raw audio body, so both endpoints share one frontend playback path.
@@ -290,7 +294,7 @@ The audio comes back base64-encoded in JSON, not as a raw audio body, so both en
 
 ## Spoken verdict timing
 
-Text-to-speech inside `POST /api/check` can delay the text verdict by up to 6 s (up to 14 s on the voice path, with speech-to-text first). The fallback keeps the API contract unchanged ([ADR-0010](DECISIONS.md#adr-0010-spoken-audio-inside-the-check-response-with-a-speak-fallback)).
+Text-to-speech inside `POST /api/check` can delay the text verdict by up to 60 s (up to 68 s on the voice path, with speech-to-text first), which is why `inline_tts` is off and spoken audio comes from `/api/speak`. The fallback keeps the API contract unchanged ([ADR-0010](DECISIONS.md#adr-0010-spoken-audio-inside-the-check-response-with-a-speak-fallback)).
 
 - **Measured on 2026-11-30:** Sarvam `bulbul:v3` took 30-60 s or more per sentence (the full 300-character verdict timed out at 60 s); speech-to-text took about 2 s. So the spoken reply is **off by default** (`SPOKEN_REPLY`), and the product gives a written Tamil verdict to a spoken or typed question.
 - **Spoken reply off (default):** `/api/check` never synthesizes; `/api/speak` returns `{"audio_base64": null, "notice": null}` without calling Sarvam; WhatsApp sends only the text verdict. The frontend reads `speak_enabled: false` from `/api/config` and shows no replay button.
@@ -299,9 +303,9 @@ Text-to-speech inside `POST /api/check` can delay the text verdict by up to 6 s 
 
 ## WhatsApp channel
 
-The main channel ([ADR-0014](DECISIONS.md#adr-0014-whatsapp-voice-note-contact-as-the-main-channel-web-app-as-keyless-demo)). It reuses `scam_rules.check`, `texts_ta` and the speech seam, and stores nothing. With `whatsapp_enabled` false, both routes return 404 and the app behaves exactly as the web-only build. `GET /api/config` is unchanged (`{voice_enabled}` only), and `scam_rules.py` and the web API contract do not change. No new dependency: httpx, `hmac`, `hashlib` and FastAPI's `BackgroundTasks`; no WhatsApp SDK, no ffmpeg, no database, no queue.
+The main channel ([ADR-0014](DECISIONS.md#adr-0014-whatsapp-voice-note-contact-as-the-main-channel-web-app-as-keyless-demo)). It reuses `scam_rules.check`, `texts_ta` and the speech seam, and stores nothing. With `whatsapp_enabled` false, both routes return 404 and the app behaves exactly as the web-only build. `GET /api/config` gains nothing for WhatsApp (it returns `voice_enabled` and `speak_enabled` only), and `scam_rules.py` and the web API contract do not change. No new dependency: httpx, `hmac`, `hashlib` and FastAPI's `BackgroundTasks`; no WhatsApp SDK, no ffmpeg, no database, no queue.
 
-**Flow:** the person sends a voice note, or forwards or types a message, to the saved "Cyber Thambi" contact → Meta calls `POST /api/whatsapp/webhook` with a signed JSON body → the route checks the signature, schedules each new message in the background and returns 200 at once → `handle_incoming` downloads the audio, transcribes it, runs the rules, sends the Tamil text verdict, then synthesizes MP3, uploads it and sends it as an audio message. The bot only replies, within 24 hours of the person's message. Messages the bot sends first, interactive buttons, templates and group chats are out of scope.
+**Flow:** the person sends a voice note, or forwards or types a message, to the saved "Cyber Thambi" contact → Meta calls `POST /api/whatsapp/webhook` with a signed JSON body → the route checks the signature, schedules each new message in the background and returns 200 at once → `handle_incoming` downloads the audio, transcribes it, runs the rules, sends the Tamil text verdict, then, when `SPOKEN_REPLY` is on, synthesizes MP3, uploads it and sends it as an audio message. The bot only replies, within 24 hours of the person's message. Messages the bot sends first, interactive buttons, templates and group chats are out of scope.
 
 ### Webhook routes
 
@@ -354,7 +358,7 @@ async def handle_incoming(msg, settings, transcriber, synthesizer, wa) -> None: 
 
 - **`parse_messages`** walks `entry[].changes[].value.messages[]`. Type `audio` (voice notes included) gives `"audio"`, type `text` gives `"text"` with the body from `text.body`, and anything else gives `"other"`. Status updates (`value.statuses`) and malformed parts are ignored, never raised.
 - **`format_reply`** builds a Tamil WhatsApp text under `whatsapp_reply_max_chars`, only from `texts_ta` constants and the verdict: the level word in bold (`*...*`) after a red, amber or grey circle symbol (never green); `headline_ta`; a "What I heard" line with `heard` cut to 300 characters, so the person can check it; the signs as a bulleted list; the advice as a numbered list; the 1930 helpline line and `https://cybercrime.gov.in`; `WA_FORWARD_LINE` ("Forward this message to your son or daughter now", [ADR-0015](DECISIONS.md#adr-0015-no-family-number-on-the-whatsapp-channel-ask-the-user-to-forward-the-reply)); and `WA_PRIVACY_LINE` ("We do not keep your voice or your words"). For `more_detail` it adds `WA_MORE_DETAIL`. No "safe" word anywhere.
-- **New `texts_ta` constants** (draft wording, same review comment): `WA_LEVEL_LABELS` (by level), `WA_HEARD_PREFIX`, `WA_SIGNS_TITLE`, `WA_ADVICE_TITLE`, `WA_CALL_1930_LINE`, `WA_REPORT_LINE`, `WA_FORWARD_LINE`, `WA_PRIVACY_LINE`, `WA_MORE_DETAIL`, `WA_CANT_HEAR` ("I couldn't hear. Please send the voice note again, or type the message."), `WA_VOICE_DOWN` ("Voice is not working now. Please type or forward the message."), `WA_UNSUPPORTED` ("Please send a voice note, or forward the message you got."). The existing no-"safe"-word structural test covers them.
+- **New `texts_ta` constants** (draft wording, same review comment): `WA_LEVEL_LABELS` (by level), `WA_HEARD_PREFIX`, `WA_SIGNS_TITLE`, `WA_ADVICE_TITLE`, `WA_CALL_1930_LINE`, `WA_REPORT_LINE`, `WA_FORWARD_LINE`, `WA_PRIVACY_LINE`, `WA_MORE_DETAIL`, `WA_CANT_HEAR` ("I couldn't hear. Please send the voice note again, or type the message."), `WA_VOICE_DOWN` ("I couldn't process that voice note. Please send a shorter one (under 30 seconds), or type or forward the message."), `WA_UNSUPPORTED` ("Please send a voice note, or forward the message you got."). The existing no-"safe"-word structural test covers them.
 
 **`handle_incoming`** never lets an exception out: any `WhatsAppError` or unexpected exception is caught and logged by class name only.
 
@@ -406,7 +410,7 @@ export interface ApiClient {
 - `api/types.ts` mirrors the JSON shapes above (`Level`, `NoticeCode`, `Verdict`, `CheckResult`, `SpeakResult`, `AppConfig`, `ApiClient`) and exports `ERROR_RESULT`, the `{heard: "", verdict: null, audio_base64: null, notice: "error"}` value.
 - `api/httpClient.ts` (`httpClient`) is the only file that calls `fetch`; a structural test in `api/api.test.ts` enforces this. It never throws: network failures and non-2xx responses become `ERROR_RESULT`, or `{audio_base64: null, notice: "error"}` for `speak`. A non-string `audio_base64` is read as `null`.
 - **Mock adapter:** `createMockClient({ voiceEnabled = true, latencyMs = 700 })` in `api/mockClient.ts` implements the same `ApiClient`. `mockVerdictFor(text)` in `api/mockVerdicts.ts` picks a canned verdict by keyword (it is not the real rule engine), its `wordCount` matches `word_count` so `more_detail` behaves as on the server, and `api/mockAudio.ts` makes a short chime WAV in place of speech. Voice checks return canned transcripts. With `voiceEnabled: false`, `getConfig` reports no voice, audio is `null`, and voice and speak calls return `no_key`.
-- **Selection:** `chooseClient(search, mode)` in `api/select.ts`. `?mock=1` gives the mock, `?mock=0` gives `httpClient`, and otherwise the mock is used when `mode === "mock"` or `DEFAULT_TO_MOCK` is `true`. In mock mode, `?voice=off` passes `voiceEnabled: false`. `DEFAULT_TO_MOCK` is `true` only until the frontend is connected to the backend; from then on it is `false`.
+- **Selection:** `chooseClient(search, mode)` in `api/select.ts`. `?mock=1` gives the mock, `?mock=0` gives `httpClient`, and otherwise the mock is used when `mode === "mock"` or `DEFAULT_TO_MOCK` is `true`. In mock mode, `?voice=off` passes `voiceEnabled: false`. `DEFAULT_TO_MOCK` is `false`: the app uses the real backend unless `?mock=1` or `--mode mock` asks for the mock.
 - `ApiProvider` takes an optional `client` prop and otherwise calls `chooseClient(window.location.search, import.meta.env.MODE)` once. Tests inject their own client. Components reach it through `useApi()`.
 - **Trade-off accepted:** the mock ships in the production bundle, so `?mock=1` also works against the container and shows canned verdicts. For a single-user local prototype this is a useful demo switch; a public deployment would have to drop it from production builds.
 - The client takes no family data, so the name and number cannot enter a request.
@@ -443,10 +447,10 @@ The `cyber_thambi` logger writes one line per web request (WhatsApp messages get
 - **Browser only:** the consent flag and the family name and number, in localStorage. The frontend API client has no parameter that could carry them.
 - **External service:** Sarvam receives the audio for speech-to-text and `spoken_ta` for text-to-speech, over HTTPS, with the key in a request header. It never receives the family data. Sarvam's own retention policy applies, and the consent notice tells users their voice is turned into text. The browser makes no third-party requests: fonts are bundled into the build ([ADR-0013](DECISIONS.md#adr-0013-bundled-noto-sans-tamil-fonts)).
 - **Second external processor, Meta (WhatsApp Cloud API):** only when WhatsApp is configured. Meta receives the person's messages (voice notes and text) and our replies (the text verdict and the MP3 audio), over HTTPS with the access token in a header. Meta's own terms and retention apply; the reply's privacy line covers our side only.
-- **Trust boundaries and validation:** browser to server: one of `text` (trimmed, 1-2,000 chars) or `audio` (`audio/*`, 1,000,000 bytes at most, body 1 MiB at most). `/api/speak` text is 1-400 chars. Server to Sarvam: 8 s and 6 s budgets, and every failure becomes a notice. Sarvam responses are parsed defensively, and a missing field counts as a failure.
+- **Trust boundaries and validation:** browser to server: one of `text` (trimmed, 1-2,000 chars) or `audio` (`audio/*`, 1,000,000 bytes at most, body 1 MiB at most). `/api/speak` text is 1-400 chars. Server to Sarvam: 8 s (speech-to-text) and 60 s (text-to-speech) budgets, and every failure becomes a notice. Sarvam responses are parsed defensively, and a missing field counts as a failure.
 - **Authentication and authorization:** none, by design: a single-user local prototype with no login (see the spec's non-goals). To keep others on the network from spending the owner's Sarvam credits, Compose publishes the port on `127.0.0.1` only. The webhook is the exception: it is authenticated by Meta's signature (`X-Hub-Signature-256`, HMAC-SHA256 with the app secret) and the handshake by the verify token; an unsigned or wrongly signed POST gets 403 and is not processed.
-- **Tunnel exposure:** the `cloudflared` tunnel forwards the whole of port 8000, so while it runs the web screen, `/api/check` and `/api/speak` are also reachable, without authentication, at the random `trycloudflare.com` address. We accept this for the demo: the address is unguessable and changes on every restart. Stop the tunnel when not testing.
-- **Secrets:** `SARVAM_API_KEY` and the `WHATSAPP_*` values come only from the environment or `.env`. `.env` is git-ignored, and `.env.example` lists names only. `/api/config` exposes only a boolean, and no key or token reaches the browser.
+- **Tunnel exposure:** the `cloudflared` tunnel forwards the whole of port 8000, but `PublicHostGuardMiddleware` answers 404 to any request whose Host ends with a `PUBLIC_HOST_SUFFIXES` entry (default `trycloudflare.com`) unless it is for the WhatsApp webhook. So the web screen, `/api/check` and `/api/speak` are not reachable through the tunnel. Stop the tunnel when not testing.
+- **Secrets:** `SARVAM_API_KEY` and the `WHATSAPP_*` values come only from the environment or `.env`. `.env` is git-ignored, and `.env.example` lists names only. `/api/config` exposes only two booleans, and no key or token reaches the browser.
 - **CORS:** not enabled. The app is same-origin only.
 
 ## Setup requirements
@@ -494,7 +498,7 @@ None. No database, queue or extra container.
 
 - **Tamil wording:** every Tamil string in `frontend/src/texts.ts` and `backend/app/texts_ta.py` is a draft awaiting the project owner's native review. This includes S-ERROR ("Something went wrong. Please try again."), which we added for the `error` notice because the spec's string list has no generic error string. Backend tests compare against the `texts_ta` constants, so rewording there breaks no test.
 - **AC-09 and inline audio:** Resolved (2026-11-30): `inline_tts = False`, so spoken audio always comes from `/api/speak`. With `inline_tts = True`, Check again posts text to `/api/check`, and that response already carries the new spoken audio, so `/api/speak` is called only on the fallback path. We read AC-09 as "the new verdict is spoken"; confirm.
-- **Audio format:** we expect Sarvam text-to-speech to return base64 WAV, and the frontend plays `audio/wav`. Confirm in S1.
+- **Audio format:** Resolved (2026-11-30): Sarvam text-to-speech returns base64 WAV, and the frontend plays `audio/wav` (see S1).
 - **Meta's 2026 "AI provider" terms:** we believe a rules-based, single-purpose scam checker is a business-specific bot, not the general-purpose AI assistant those terms bar, but Meta keeps discretion.
 - **Production pricing:** a production WhatsApp number is charged per message; the rates and who pays are unresolved. The test number is free.
 - **Native voice-note replies:** if Sarvam's `opus` output is Ogg-wrapped, the reply could be sent as a native voice note instead of an MP3 audio message. Unconfirmed, so MP3 stays.
