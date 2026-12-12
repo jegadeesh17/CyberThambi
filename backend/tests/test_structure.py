@@ -71,3 +71,25 @@ def test_texts_ta_contains_no_safe_words() -> None:
             folded = text.casefold()
             for word in FORBIDDEN_SAFE_WORDS:
                 assert word not in folded, f"Forbidden word {word!r} in texts_ta.{name}"
+
+
+def test_context_and_greeting_stems_are_pre_normalised() -> None:
+    for name in ("CONTEXT_STEMS", "GREETING_STEMS"):
+        stems = getattr(scam_rules, name)
+        assert stems, f"{name} is empty"
+        assert len(set(stems)) == len(stems), f"{name} has duplicate stems"
+        for stem in stems:
+            assert stem == scam_rules.normalise_stem(stem), (
+                f"Stem {stem!r} in {name} is not equal to its normalised form"
+            )
+
+
+def test_welcome_and_off_topic_texts_are_bilingual_or_tamil_and_contain_no_safe_words() -> None:
+    welcome_ta, welcome_en = texts_ta.WA_WELCOME.split("\n\n")
+    assert any("஀" <= ch <= "௿" for ch in welcome_ta)
+    assert welcome_en.isascii()
+    assert any("஀" <= ch <= "௿" for ch in texts_ta.WA_OFF_TOPIC)
+    for text in (texts_ta.WA_WELCOME, texts_ta.WA_OFF_TOPIC):
+        folded = text.casefold()
+        for word in FORBIDDEN_SAFE_WORDS:
+            assert word not in folded

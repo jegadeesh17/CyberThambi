@@ -639,6 +639,199 @@ CUES: tuple[Cue, ...] = (
 
 _HIGH_RISK_SOLO_RULES = frozenset({"PRETEXT_DIGITAL_ARREST", "ASK_REMOTE_APP"})
 
+# Words that show a message is about a call, message or request, in Tamil script, Tanglish and
+# English. A message with none of them and no scam cue is probably not about a contact at all.
+# The list is deliberately wide: a false hit only means the person gets the normal verdict reply.
+# Every stem is stored pre-normalised, like the cue stems.
+CONTEXT_STEMS: tuple[str, ...] = (
+    # call, phone, number
+    "call",
+    "phone",
+    "fone",
+    "mobile",
+    "number",
+    "contact",
+    "pannanga",
+    "pannunga",
+    "kooptaanga",
+    "kooptanga",
+    "kuptanga",
+    "போன்",
+    "ஃபோன்",
+    "ஃபோன",
+    "மொபைல்",
+    "அழைப்",
+    "அழைத்",
+    "கூப்பிட",
+    "கூப்பிடு",
+    "கால்",
+    "தொடர்பு",
+    "நம்பர்",
+    # message, SMS, WhatsApp, mail, link, app
+    "message",
+    "messej",
+    "msg",
+    "sms",
+    "whatsapp",
+    "watsapp",
+    "whatsap",
+    "email",
+    "mail",
+    "link",
+    "app",
+    "apk",
+    "text",
+    "voicenote",
+    "மெசேஜ்",
+    "மெசேஜ",
+    "செய்தி",
+    "எஸ்எம்எஸ்",
+    "வாட்ஸ்அப்",
+    "வாட்ஸப்",
+    "வாட்சப்",
+    "லிங்க்",
+    "லிங்க",
+    "ஆப்",
+    "மெயில்",
+    "இமெயில்",
+    # said, asked, told, wants
+    "said",
+    "asked",
+    "asking",
+    "told",
+    "tell",
+    "demand",
+    "request",
+    "urgent",
+    "sonnanga",
+    "sonnaanga",
+    "sonnar",
+    "sonnaru",
+    "kettanga",
+    "kettaanga",
+    "kettaar",
+    "kettaru",
+    "kekkuraanga",
+    "kekkuranga",
+    "சொன்னா",
+    "சொல்லச்",
+    "கேட்டா",
+    "கேட்கிறா",
+    "கேட்கிற",
+    "கேட்டு",
+    # bank, money, OTP, cards, accounts
+    "bank",
+    "account",
+    "atm",
+    "card",
+    "kyc",
+    "loan",
+    "money",
+    "cash",
+    "paisa",
+    "panam",
+    "kaasu",
+    "kasu",
+    "rupee",
+    "rupai",
+    "payment",
+    "pay",
+    "upi",
+    "otp",
+    "pin",
+    "password",
+    "aadhaar",
+    "aadhar",
+    "refund",
+    "lottery",
+    "prize",
+    "வங்கி",
+    "பேங்க்",
+    "கணக்கு",
+    "அட்டை",
+    "கார்டு",
+    "பணம்",
+    "காசு",
+    "ரூபாய்",
+    "பணத்",
+    "ஓடிபி",
+    "ஆதார்",
+    "பாஸ்வேர்ட்",
+    "கடவுச்சொல்",
+    "பரிசு",
+    "கடன்",
+    # police, courier, officials, services
+    "police",
+    "polees",
+    "cbi",
+    "court",
+    "officer",
+    "courier",
+    "parcel",
+    "delivery",
+    "customs",
+    "electricity",
+    "insurance",
+    "sim",
+    "போலீஸ்",
+    "காவல்",
+    "நீதிமன்ற",
+    "கூரியர்",
+    "பார்சல்",
+    "அதிகாரி",
+    "மின்சார",
+    "காப்பீடு",
+)
+
+GREETING_STEMS: tuple[str, ...] = (
+    "hi",
+    "hello",
+    "hey",
+    "helo",
+    "hallo",
+    "vanakkam",
+    "vanakam",
+    "vannakam",
+    "namaste",
+    "namaskaram",
+    "namaskar",
+    "வணக்கம்",
+    "வணக்கமுங்க",
+    "நமஸ்காரம்",
+    "நமஸ்தே",
+)
+
+_MAX_GREETING_WORDS = 3
+
+
+def _token_matches_stem(stem: str, tok: str) -> bool:
+    if len(stem) <= _SHORT_STEM_MAX_LEN:
+        return _short_stem_matches(stem, tok)
+    return stem in tok
+
+
+def has_call_context(text: str) -> bool:
+    """Return True when text mentions a call, message, request, bank or similar contact word."""
+    tokens = normalise_tokens(text)
+    compact = "".join(tokens)
+    for stem in CONTEXT_STEMS:
+        if len(stem) <= _SHORT_STEM_MAX_LEN:
+            if any(_short_stem_matches(stem, tok) for tok in tokens):
+                return True
+        elif stem in compact:
+            return True
+    return False
+
+
+def is_greeting(text: str) -> bool:
+    """Return True when text is at most three words and every word is a greeting."""
+    if word_count(text) > _MAX_GREETING_WORDS:
+        return False
+    tokens = normalise_tokens(text)
+    if not tokens:
+        return False
+    return all(any(_token_matches_stem(stem, tok) for stem in GREETING_STEMS) for tok in tokens)
+
 
 def normalise_tokens(text: str) -> list[str]:
     """Return NFC-normalised, casefolded tokens keeping letters, digits, and combining marks."""

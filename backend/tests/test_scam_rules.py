@@ -256,3 +256,64 @@ def test_genuine_app_mention_is_not_danger_without_other_cues() -> None:
     )
     assert verdict.level == "suspicious"
     assert verdict.rule_ids == ("ASK_INSTALL",)
+
+
+def test_is_greeting_accepts_greetings_in_three_scripts() -> None:
+    for phrase in (
+        "hi",
+        "Hello!",
+        "hii",
+        "வணக்கம்",
+        "Vanakkam",
+        "vanakkam hello",
+        "namaste",
+        "நமஸ்காரம்",
+        "hi hello vanakkam",
+    ):
+        assert scam_rules.is_greeting(phrase), phrase
+
+
+def test_is_greeting_rejects_longer_or_mixed_messages() -> None:
+    for phrase in (
+        "",
+        "   ",
+        "!!!",
+        "hi hello vanakkam namaste",
+        "hi bank",
+        "hi, bank la irunthu call pannanga OTP kettanga",
+        "வணக்கம் போன் வந்தது",
+        "high",
+        "my son called about dinner",
+    ):
+        assert not scam_rules.is_greeting(phrase), phrase
+
+
+def test_has_call_context_true_for_call_and_message_descriptions() -> None:
+    for phrase in (
+        "my son called about dinner",
+        "bank la irunthu call pannanga",
+        "Someone sent me an SMS",
+        "வங்கியிலிருந்து போன் வந்தது",
+        "வாட்ஸ்அப்பில் ஒரு செய்தி வந்தது",
+        "courier guy asked for money",
+        "police officer",
+    ):
+        assert scam_rules.has_call_context(phrase), phrase
+
+
+def test_has_call_context_false_for_everyday_chat_and_empty_text() -> None:
+    for phrase in (
+        "",
+        "   ",
+        "இன்னைக்கு ரொம்ப வெயில், பேரன் கல்யாணம் அடுத்த வாரம்",
+        "The weather is very hot today",
+        "innaikku romba veyil, perran kalyanam adutha vaaram",
+        "what should I cook for lunch",
+    ):
+        assert not scam_rules.has_call_context(phrase), phrase
+
+
+def test_greeting_and_context_text_keep_their_check_verdicts() -> None:
+    assert scam_rules.check("hi").level == "not_sure"
+    assert scam_rules.check("my son called about dinner").level == "not_sure"
+    assert scam_rules.check("hi, bank la irunthu call pannanga OTP kettanga").level != "not_sure"

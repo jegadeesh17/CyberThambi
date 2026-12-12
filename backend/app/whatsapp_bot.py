@@ -276,7 +276,17 @@ async def handle_incoming(
                 await wa.send_text(msg.from_number, texts_ta.WA_UNSUPPORTED)
                 return
 
+        if scam_rules.is_greeting(heard):
+            notice = "greeting"
+            await wa.send_text(msg.from_number, texts_ta.WA_WELCOME)
+            return
+
         verdict = scam_rules.check(heard)
+        if verdict.level == "not_sure" and not scam_rules.has_call_context(heard):
+            notice = "off_topic"
+            await wa.send_text(msg.from_number, texts_ta.WA_OFF_TOPIC)
+            return
+
         level = verdict.level
         rule_ids = verdict.rule_ids
         if scam_rules.word_count(heard) <= 2:

@@ -457,3 +457,78 @@ def test_handle_incoming_spoken_reply_off_sends_text_only() -> None:
     asyncio.run(whatsapp_bot.handle_incoming(text_msg, settings, transcriber, synthesizer, wa_text))
     assert [name for name, _ in wa_text.calls] == ["send_text"]
     assert synthesizer.calls == []
+
+
+def _run_text(
+    text: str, *, spoken_reply: bool = True
+) -> tuple[FakeWhatsAppClient, FakeSynthesizer]:
+    settings = Settings(sarvam_api_key="live-key", spoken_reply=spoken_reply)
+    synthesizer = FakeSynthesizer(b"ID3mp3")
+    wa = FakeWhatsAppClient()
+    msg = whatsapp_bot.Incoming("wamid.t", "919876543210", "text", text=text)
+    asyncio.run(
+        whatsapp_bot.handle_incoming(msg, settings, FakeTranscriber("unused"), synthesizer, wa)
+    )
+    return wa, synthesizer
+
+
+@pytest.mark.parametrize("greeting", ["வணக்கம்", "hi", "Hello", "vanakkam"])
+def test_greeting_gets_welcome_only_without_verdict_or_audio(greeting: str) -> None:
+    wa, synthesizer = _run_text(greeting, spoken_reply=True)
+    assert wa.calls == [("send_text", ("919876543210", texts_ta.WA_WELCOME))]
+    assert synthesizer.calls == []
+
+
+def test_greeting_sent_as_voice_note_gets_welcome_only() -> None:
+    settings = Settings(sarvam_api_key="live-key", spoken_reply=True)
+    wa = FakeWhatsAppClient()
+    msg = whatsapp_bot.Incoming("w1", "919876543210", "audio", media_id="m1", mime="audio/ogg")
+    synthesizer = FakeSynthesizer(b"mp3")
+    asyncio.run(
+        whatsapp_bot.handle_incoming(msg, settings, FakeTranscriber("வணக்கம்"), synthesizer, wa)
+    )
+    assert [name for name, _ in wa.calls] == ["download_media", "send_text"]
+    assert wa.calls[1][1] == ("919876543210", texts_ta.WA_WELCOME)
+    assert synthesizer.calls == []
+
+
+@pytest.mark.parametrize(
+    "off_topic",
+    [
+        "இன்னைக்கு ரொம்ப வெயில், பேரன் கல்யாணம் அடுத்த வாரம்",
+        "The weather is very hot today",
+    ],
+)
+def test_message_without_call_context_gets_off_topic_prompt_only(off_topic: str) -> None:
+    wa, synthesizer = _run_text(off_topic, spoken_reply=True)
+    assert wa.calls == [("send_text", ("919876543210", texts_ta.WA_OFF_TOPIC))]
+    assert synthesizer.calls == []
+
+
+def test_greeting_followed_by_scam_description_keeps_the_normal_verdict() -> None:
+    wa, _ = _run_text("hi, bank la irunthu call pannanga OTP kettanga", spoken_reply=False)
+    assert [name for name, _ in wa.calls] == ["send_text"]
+    body = str(wa.calls[0][1][1])
+    assert body not in (texts_ta.WA_WELCOME, texts_ta.WA_OFF_TOPIC)
+    assert texts_ta.WA_HEARD_PREFIX in body
+
+
+def test_harmless_call_description_keeps_the_not_sure_verdict() -> None:
+    wa, _ = _run_text("my son called about dinner", spoken_reply=False)
+    body = str(wa.calls[0][1][1])
+    assert body.startswith(
+        f"{texts_ta.WA_LEVEL_ICONS['not_sure']} *{texts_ta.WA_LEVEL_LABELS['not_sure']}*"
+    )
+    assert texts_ta.WA_OFF_TOPIC not in body
+
+
+def test_greeting_and_off_topic_log_a_notice_without_user_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    _run_text("hello", spoken_reply=False)
+    _run_text("LUNCHTALK_HOTWEATHER_XYZ", spoken_reply=False)
+    logs = [r.getMessage() for r in caplog.records if "channel=whatsapp" in r.getMessage()]
+    assert "notice=greeting" in logs[0]
+    assert "notice=off_topic" in logs[1]
+    assert all("LUNCHTALK" not in line and "hello" not in line for line in logs)
