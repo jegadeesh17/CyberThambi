@@ -64,6 +64,38 @@ class SpeechDisabled(SpeechError):
     """Raised when speech is called without a configured API key."""
 
 
+async def _post_sarvam(
+    client: httpx.AsyncClient,
+    url: str,
+    api_key: str,
+    op: str,
+    timeout: float,
+    **request_kwargs: Any,
+) -> Any:
+    """POST to a Sarvam endpoint and return its parsed JSON.
+
+    Raises SpeechError with reason ``{op}_transport_error``, ``{op}_http_<status>``
+    or ``{op}_invalid_json``.
+    """
+    try:
+        response = await client.post(
+            url,
+            headers={"api-subscription-key": api_key},
+            timeout=timeout,
+            **request_kwargs,
+        )
+    except httpx.HTTPError as exc:
+        raise SpeechError(f"{op}_transport_error") from exc
+
+    if not (200 <= response.status_code < 300):
+        raise SpeechError(f"{op}_http_{response.status_code}")
+
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise SpeechError(f"{op}_invalid_json") from exc
+
+
 class SarvamTranscriber:
     """Sarvam speech-to-text REST adapter sending audio bytes from memory."""
 
@@ -88,24 +120,15 @@ class SarvamTranscriber:
     async def _request(self, audio: bytes, mime: str, language_code: str) -> dict[str, Any]:
         content_type = mime.strip() or "audio/webm"
         filename = _upload_filename(content_type)
-        try:
-            response = await self._client.post(
-                SARVAM_STT_URL,
-                headers={"api-subscription-key": self._api_key},
-                files={"file": (filename, audio, content_type)},
-                data={"model": self._model, "language_code": language_code},
-                timeout=8.0,
-            )
-        except httpx.HTTPError as exc:
-            raise SpeechError("stt_transport_error") from exc
-
-        if not (200 <= response.status_code < 300):
-            raise SpeechError(f"stt_http_{response.status_code}")
-
-        try:
-            payload = response.json()
-        except ValueError as exc:
-            raise SpeechError("stt_invalid_json") from exc
+        payload = await _post_sarvam(
+            self._client,
+            SARVAM_STT_URL,
+            self._api_key,
+            "stt",
+            8.0,
+            files={"file": (filename, audio, content_type)},
+            data={"model": self._model, "language_code": language_code},
+        )
 
         if not isinstance(payload, dict) or not isinstance(payload.get("transcript"), str):
             raise SpeechError("stt_missing_transcript")
@@ -153,23 +176,14 @@ class SarvamSynthesizer:
         if self._output_codec is not None:
             request_json["output_audio_codec"] = self._output_codec
 
-        try:
-            response = await self._client.post(
-                SARVAM_TTS_URL,
-                headers={"api-subscription-key": self._api_key},
-                json=request_json,
-                timeout=TTS_HTTP_TIMEOUT_S,
-            )
-        except httpx.HTTPError as exc:
-            raise SpeechError("tts_transport_error") from exc
-
-        if not (200 <= response.status_code < 300):
-            raise SpeechError(f"tts_http_{response.status_code}")
-
-        try:
-            payload = response.json()
-        except ValueError as exc:
-            raise SpeechError("tts_invalid_json") from exc
+        payload = await _post_sarvam(
+            self._client,
+            SARVAM_TTS_URL,
+            self._api_key,
+            "tts",
+            TTS_HTTP_TIMEOUT_S,
+            json=request_json,
+        )
 
         audios = payload.get("audios") if isinstance(payload, dict) else None
         if not isinstance(audios, list) or not audios or not isinstance(audios[0], str):
