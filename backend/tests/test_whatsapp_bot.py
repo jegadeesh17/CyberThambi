@@ -946,7 +946,7 @@ def test_english_voice_note_gets_a_fully_english_reply_and_card() -> None:
     assert "*Danger*" in body
     for rid in verdict.rule_ids:
         assert texts_en.SIGNS[rid] in body
-    for line in texts_en.ADVICE["danger"]:
+    for line in scam_rules.advice_lines(verdict.level, verdict.rule_ids, texts_en):
         assert line in body
     assert not _has_tamil(body)
     card = str(wa.calls[2][1][1])
@@ -1210,7 +1210,8 @@ def test_build_spoken_en_is_short_english_with_headline_signs_and_first_advice(
     spoken = whatsapp_bot.build_spoken_en(verdict)
     assert len(spoken) < 400
     assert spoken.startswith(texts_en.HEADLINES[verdict.level])
-    assert texts_en.ADVICE[verdict.level][0] in spoken
+    first_advice = scam_rules.advice_lines(verdict.level, verdict.rule_ids, texts_en)[0]
+    assert first_advice in spoken
     signs = [texts_en.SIGNS[r] for r in verdict.rule_ids if r in texts_en.SIGNS]
     for sign in signs[:3]:
         assert texts_en.SIGNS[verdict.rule_ids[signs.index(sign)]] in spoken
@@ -1222,7 +1223,7 @@ def test_build_spoken_en_is_short_english_with_headline_signs_and_first_advice(
 def test_build_spoken_en_without_signs_is_headline_and_first_advice() -> None:
     verdict = scam_rules.check("my son called about dinner")
     spoken = whatsapp_bot.build_spoken_en(verdict)
-    assert spoken == f"{texts_en.HEADLINES[verdict.level]} {texts_en.ADVICE[verdict.level][0]}"
+    assert spoken == f"{texts_en.HEADLINES[verdict.level]} {texts_en.NOT_SURE_LINE}"
 
 
 def test_build_spoken_en_stays_under_400_characters_even_with_long_signs(
@@ -1234,6 +1235,47 @@ def test_build_spoken_en_stays_under_400_characters_even_with_long_signs(
     spoken = whatsapp_bot.build_spoken_en(verdict)
     assert len(spoken) < 400
     assert spoken.startswith(texts_en.HEADLINES[verdict.level])
+
+
+def test_english_link_only_reply_and_spoken_name_the_link_not_money() -> None:
+    verdict = scam_rules.check("please open the link and update your KYC")
+    assert verdict.level == "danger"
+    link_line = texts_en.ADVICE_BY_RULE["ASK_LINK"]
+    spoken = whatsapp_bot.build_spoken_en(verdict)
+    assert link_line in spoken
+    assert texts_en.ADVICE_CORE[0] not in spoken
+    body = whatsapp_bot.format_reply(verdict, "open the link", None, lang="en")
+    assert f"1. {link_line}" in body
+    assert texts_en.NEXT_STEP_LINE in body
+    assert texts_en.ADVICE_CORE[0] not in body
+    assert texts_en.SIGNS["ASK_PAY"] not in body
+
+
+def test_english_and_tamil_replies_have_the_same_number_of_advice_lines() -> None:
+    for text in (_ENGLISH_SCAM, "open the link", "digital arrest", "my son called about dinner"):
+        verdict = scam_rules.check(text)
+        english = whatsapp_bot.format_reply(verdict, text, None, lang="en")
+        tamil = whatsapp_bot.format_reply(verdict, text, None, lang="ta")
+        n = len(verdict.advice_ta)
+        assert f"\n{n}. " in english
+        assert f"\n{n + 1}. " not in english
+        assert f"\n{n}. " in tamil
+        assert f"\n{n + 1}. " not in tamil
+
+
+def test_build_spoken_en_stays_under_400_characters_for_every_specific_first_line() -> None:
+    for rule_id in texts_en.ADVICE_BY_RULE:
+        verdict = scam_rules.Verdict(
+            level="danger",
+            rule_ids=(rule_id, "PRETEXT_POLICE", "PRESSURE_URGENT", "PRESSURE_SECRET"),
+            signs=(),
+            headline_ta="",
+            advice_ta=(),
+            spoken_ta="",
+        )
+        spoken = whatsapp_bot.build_spoken_en(verdict)
+        assert len(spoken) < 400
+        assert texts_en.ADVICE_BY_RULE[rule_id] in spoken
 
 
 def test_unpaid_bill_text_gets_no_already_paid_steps() -> None:

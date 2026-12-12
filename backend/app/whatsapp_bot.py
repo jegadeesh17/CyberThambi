@@ -199,7 +199,11 @@ def format_reply(
     icon = texts_ta.WA_LEVEL_ICONS[verdict.level]
     label = t.WA_LEVEL_LABELS[verdict.level]
     headline = texts_en.HEADLINES[verdict.level] if lang == "en" else verdict.headline_ta
-    advice = texts_en.ADVICE[verdict.level] if lang == "en" else verdict.advice_ta
+    advice = (
+        scam_rules.advice_lines(verdict.level, verdict.rule_ids, texts_en)
+        if lang == "en"
+        else verdict.advice_ta
+    )
     signs = _signs_for(verdict, lang)
     plain_heard = heard.translate(_WHATSAPP_FORMAT_STRIP)
     heard_excerpt = " ".join(plain_heard.strip().split())[:_MAX_HEARD_EXCERPT_CHARS]
@@ -252,7 +256,7 @@ def build_spoken_en(verdict: scam_rules.Verdict) -> str:
     result to fit as a last resort.
     """
     headline = texts_en.HEADLINES[verdict.level]
-    first_advice = texts_en.ADVICE[verdict.level][0]
+    first_advice = scam_rules.advice_lines(verdict.level, verdict.rule_ids, texts_en)[0]
     signs = _signs_for(verdict, "en")[:_MAX_SPOKEN_SIGNS]
     for count in range(len(signs), -1, -1):
         parts = [headline]

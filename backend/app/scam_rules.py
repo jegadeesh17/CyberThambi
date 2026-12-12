@@ -1,7 +1,9 @@
 """Deterministic Tamil, Tanglish, and English scam cue rules (ADR-0003, ADR-0012)."""
 
+import re
 import unicodedata
 from dataclasses import dataclass
+from types import ModuleType
 from typing import Literal
 
 from app import texts_ta
@@ -18,6 +20,7 @@ _SHORT_STEM_SUFFIXES = frozenset(
 )
 _MAX_SPOKEN_SIGNS = 3
 _MAX_SPOKEN_CHARS = 400
+_MAX_SPECIFIC_ADVICE_LINES = 2
 
 
 @dataclass(frozen=True)
@@ -72,17 +75,12 @@ CUES: tuple[Cue, ...] = (
             "penalty",
             "deposit",
             "rupees",
-            "anuppunga",
-            "anupunga",
-            "anupu",
             "panam",
             "kattunga",
             "kattanam",
             "பணம்",
             "ரூபாய்",
             "ரூபா",
-            "அனுப்பு",
-            "அனுப்ப",
             "செலுத்த",
             "செலுத்து",
             "அபராத",
@@ -199,6 +197,9 @@ CUES: tuple[Cue, ...] = (
             "கிளிக்",
             "இணைப்பைகிளிக்",
         ),
+        # Whole words only: "linkedin" must not count, but "link", "links" and the Tanglish
+        # "linku" and "linka" do.
+        word_stems=("link", "links", "linku", "linka"),
     ),
     Cue(
         rule_id="ASK_ID_DETAILS",
@@ -707,6 +708,23 @@ _AUTHORITY_TAMIL_STEMS = (
 )
 _SECRET_WORDS = frozenset({"secret", "secretly"})
 
+# A send verb is a money ask only with an amount beside it ("send 2000", "5000 அனுப்புங்க"). On its
+# own it also means sending a link or a photo. The Tamil verbs may sit inside a longer token because
+# Tamil suffixes attach to the word; the Latin ones must start the token, except "send" which must
+# be the whole token.
+_SEND_VERB_TAMIL = ("அனுப்பு", "அனுப்ப")
+_SEND_VERB_LATIN_PREFIXES = ("anupu", "anuppu")
+_SEND_VERB_ENGLISH = "send"
+_AMOUNT_NUMBER = re.compile(r"\d{2,}")
+# Amounts said in words ("ரெண்டு லட்சம் அனுப்பு", "send two lakh") count like a written number.
+_AMOUNT_TAMIL_WORDS = ("ரூபாய்", "லட்ச", "ஆயிர", "கோடி")
+_AMOUNT_LATIN_PREFIXES = ("rupee", "lakh", "crore", "thousand")
+_AMOUNT_LATIN_WORDS = frozenset({"rs", "lac"})
+_RUPEE_SIGN = "₹"
+# Tamil renderings of "LinkedIn", which contain the Tamil "link" stem. They are blanked out before
+# the cues run so that a LinkedIn mention is not read as a link ask.
+_LINKEDIN_TAMIL = ("லிங்க்ட்", "லிங்க்டு", "லிங்க்டி")
+
 # Words that show a message is about a call, message or request, in Tamil script, Tanglish and
 # English. A message with none of them and no scam cue is probably not about a contact at all.
 # The list is deliberately wide: a false hit only means the person gets the normal verdict reply.
@@ -1067,6 +1085,27 @@ def _digital_arrest_pattern(matched_ids: set[str], tokens: list[str], compact: s
     return _has_authority(matched_ids, tokens) and _has_pressure(matched_ids, tokens, compact)
 
 
+def _send_verb_with_amount(text: str, tokens: list[str]) -> bool:
+    """Return True when a send verb and an amount marker are both in the message."""
+    has_verb = any(
+        _SEND_VERB_ENGLISH == tok
+        or tok.startswith(_SEND_VERB_LATIN_PREFIXES)
+        or any(verb in tok for verb in _SEND_VERB_TAMIL)
+        for tok in tokens
+    )
+    if not has_verb:
+        return False
+    if _RUPEE_SIGN in text:
+        return True
+    return any(
+        _AMOUNT_NUMBER.search(tok)
+        or tok in _AMOUNT_LATIN_WORDS
+        or tok.startswith(_AMOUNT_LATIN_PREFIXES)
+        or any(word in tok for word in _AMOUNT_TAMIL_WORDS)
+        for tok in tokens
+    )
+
+
 def _pick_level(
     matched_ids: set[str], matched_groups: set[Group], digital_arrest_pattern: bool = False
 ) -> Level:
@@ -1081,9 +1120,28 @@ def _pick_level(
     return "suspicious"
 
 
-def _build_advice(level: Level) -> tuple[str, ...]:
-    core = texts_ta.ADVICE_CORE if level != "not_sure" else (texts_ta.NOT_SURE_LINE,)
-    return core + (texts_ta.CALL_FAMILY_LINE, texts_ta.CALL_1930_LINE)
+def advice_lines(level: str, rule_ids: tuple[str, ...], texts: ModuleType) -> tuple[str, ...]:
+    """Return the advice lines for a verdict from the Tamil or English texts module.
+
+    A risky verdict names what the message asked for (at most two lines, in cue order), then
+    warns about the next step unless money was already asked. With no ask rule it falls back to
+    the general advice. Both languages build their lines here, so they always have equal counts.
+    """
+    closing = (texts.CALL_FAMILY_LINE, texts.CALL_1930_LINE)
+    if level == "not_sure":
+        return (texts.NOT_SURE_LINE, *closing)
+    specific = tuple(
+        texts.ADVICE_BY_RULE[rule_id] for rule_id in rule_ids if rule_id in texts.ADVICE_BY_RULE
+    )[:_MAX_SPECIFIC_ADVICE_LINES]
+    if not specific:
+        return (*texts.ADVICE_CORE, *closing)
+    if "ASK_PAY" in rule_ids:
+        return (*specific, *closing)
+    return (*specific, texts.NEXT_STEP_LINE, *closing)
+
+
+def _build_advice(level: Level, rule_ids: tuple[str, ...]) -> tuple[str, ...]:
+    return advice_lines(level, rule_ids, texts_ta)
 
 
 def _build_spoken_ta(
@@ -1113,11 +1171,14 @@ def check(text: str) -> Verdict:
     """Evaluate input text against deterministic scam cues and return a Verdict."""
     tokens = normalise_tokens(text)
     compact = "".join(tokens)
+    for linkedin in _LINKEDIN_TAMIL:
+        compact = compact.replace(linkedin, "_")
+    send_with_amount = _send_verb_with_amount(text, tokens)
 
     matched_ids: list[str] = []
     matched_groups: set[Group] = set()
     for cue in CUES:
-        if _cue_matches(cue, tokens, compact):
+        if _cue_matches(cue, tokens, compact) or (cue.rule_id == "ASK_PAY" and send_with_amount):
             matched_ids.append(cue.rule_id)
             matched_groups.add(cue.group)
 
@@ -1126,7 +1187,7 @@ def check(text: str) -> Verdict:
     rule_ids = tuple(matched_ids)
     signs = tuple(texts_ta.SIGNS[rule_id] for rule_id in rule_ids)
     headline_ta = texts_ta.HEADLINES[level]
-    advice_ta = _build_advice(level)
+    advice_ta = _build_advice(level, rule_ids)
     spoken_ta = _build_spoken_ta(headline_ta, signs, advice_ta)
 
     return Verdict(

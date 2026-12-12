@@ -38,12 +38,16 @@ NOT_SURE_LINE = (
 CALL_FAMILY_LINE = "Call your family right now and ask them."
 CALL_1930_LINE = "For help, call 1930."
 
-# What mirrors scam_rules._build_advice: the same lines in the same order for each level.
-ADVICE: dict[str, tuple[str, ...]] = {
-    "danger": ADVICE_CORE + (CALL_FAMILY_LINE, CALL_1930_LINE),
-    "suspicious": ADVICE_CORE + (CALL_FAMILY_LINE, CALL_1930_LINE),
-    "not_sure": (NOT_SURE_LINE, CALL_FAMILY_LINE, CALL_1930_LINE),
+# One line for each thing a message asked for, mirroring texts_ta.ADVICE_BY_RULE.
+ADVICE_BY_RULE: dict[str, str] = {
+    "ASK_PAY": "Do not send any money, not even a small amount.",
+    "ASK_OTP": "Never tell anyone your OTP, PIN or password.",
+    "ASK_INSTALL": "Do not install any app they name.",
+    "ASK_REMOTE_APP": "Do not install screen-sharing apps like AnyDesk. Never share your screen.",
+    "ASK_LINK": "Do not open the link. Delete the message.",
+    "ASK_ID_DETAILS": "Do not share your Aadhaar, PAN or bank details.",
 }
+NEXT_STEP_LINE = "If they next ask for money, an OTP or an app, do not do it."
 
 # Joining pieces for the spoken verdict, mirroring texts_ta.SPOKEN_*.
 SPOKEN_SIGNS_PREFIX = "Warning signs: "
