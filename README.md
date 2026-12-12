@@ -1,6 +1,6 @@
 # Cyber Thambi
 
-A Tamil voice "is this real?" check for older people in Tamil Nadu: describe a worrying call or message out loud, and hear a Tamil verdict with plain advice.
+A Tamil voice "is this real?" check for older people in Tamil Nadu: describe a worrying call or message out loud, and get a verdict in Tamil (or English on WhatsApp) with plain advice.
 
 **Demo video:** https://youtu.be/jlGdkAqzQxI
 
@@ -14,10 +14,10 @@ Older people are the easiest target for phone and message fraud: fake "digital a
 - **"What I heard".** The transcript is shown in an editable box. Fix any word and check again.
 - **Typed or pasted input.** Paste a forwarded SMS or WhatsApp message instead of speaking.
 - **A clear verdict.** Danger (red), Suspicious (amber) or Not sure (grey, never green), with a Tamil headline, the warning signs found, and plain advice such as "don't pay, don't share the OTP, don't install any app".
-- **Spoken verdict (optional, off by default).** Set `SPOKEN_REPLY=true` to also hear the Tamil verdict. It is off because Sarvam's current Tamil voice model takes 30-60 seconds per reply, too slow for an anxious caller.
+- **Spoken verdict (optional, off by default).** Set `SPOKEN_REPLY=true` to also hear the verdict: on the web after the text, and on WhatsApp as a voice reply to voice notes (typed messages never get audio). A reply takes about 4 seconds to synthesize (median 3.7 s, measured on 12 Dec 2026).
 - **One-tap calls.** "Call family" dials a number an adult child sets up once, kept only in the browser. "Call 1930" dials the national cyber-fraud helpline.
 - **Works with no keys.** Without a Sarvam key, typed input and the sample phrases still give full verdicts, and the mic explains that voice needs a key.
-- **WhatsApp channel (optional).** Send a Tamil voice note or text to a WhatsApp number and get the Tamil verdict back as a message.
+- **WhatsApp channel (optional).** Send a voice note or text to a WhatsApp number and get the verdict back in Tamil or English, following the language you used. On Danger, a second short message lists the warning signs so it can be forwarded to family. Greetings, photos, other languages and "I already paid" messages each get a fitting reply. The webhook can be hosted on Render; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Quick start
 
@@ -62,7 +62,7 @@ The verdict comes from a deterministic rule module (`backend/app/scam_rules.py`)
 - **Pretexts:** police, CBI or customs, digital arrest, electricity (EB) cut, bank KYC, prizes, jobs, trading, refunds, traffic challans and more.
 - **Pressure:** urgency, "stay on the call", "keep it secret", threats.
 
-An ask together with a pretext or pressure sign, or a digital-arrest or remote-app sign on its own, gives **Danger**. Any other sign gives **Suspicious**. No sign gives **Not sure**, with a line to ask family, because the app never calls anything "safe". Sarvam AI is used only to turn speech into text and the Tamil verdict into speech. If Sarvam is slow, down or not configured, typed checks keep working with the same rules.
+An ask together with a pretext or pressure sign, or a digital-arrest or remote-app sign on its own, gives **Danger**. So does a police or CBI story with "stay on the call" or "tell no one" (the digital-arrest pattern), and a caller asking for an OTP. A message that only warns about OTPs, such as a bank's "never share your OTP", is not treated as an OTP request. The advice names what the message asked for (a link, money, an OTP, an app, ID details). Any other sign gives **Suspicious**. No sign gives **Not sure**, with a line to ask family, because the app never calls anything "safe". Sarvam AI is used only to turn speech into text (and detect its language) and the verdict into speech. If Sarvam is slow, down or not configured, typed checks keep working with the same rules.
 
 **What is never stored:** audio, transcripts, typed text and verdicts are kept in memory for one request only. There is no database, and they are never written to disk or logged. The family name and number stay in the browser's localStorage. On WhatsApp, the sender's number is used only as the reply address and is never stored or logged.
 
@@ -89,26 +89,28 @@ All variables are optional. With none set, the app runs in keyless typed mode.
 |---|---|
 | `SARVAM_API_KEY` | Turns on voice input (and spoken verdicts when `SPOKEN_REPLY` is on) |
 | `SARVAM_STT_MODEL`, `SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER` | Override the default Sarvam models (`saarika:v2.5`, `bulbul:v3`) and voice (`kavitha`) |
-| `SPOKEN_REPLY` | `true` also speaks the verdict aloud (web and WhatsApp). Off by default: text-to-speech is slow today |
+| `SPOKEN_REPLY` | `true` also speaks the verdict aloud (web, and WhatsApp voice notes). Off by default |
 | `LOG_LEVEL` | Root log level (default `INFO`) |
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | WhatsApp Cloud API sender credentials |
 | `WHATSAPP_VERIFY_TOKEN` | Your own random string for the webhook handshake |
 | `WHATSAPP_APP_SECRET` | Verifies Meta's webhook signatures |
 | `WHATSAPP_GRAPH_VERSION` | Overrides the Graph API version (default `v23.0`) |
-| `PUBLIC_HOST_SUFFIXES` | Hosts treated as a public tunnel, which can reach only the WhatsApp webhook |
+| `PUBLIC_HOST_SUFFIXES` | Host domains treated as public (a tunnel, or `onrender.com` on Render), which can reach only the WhatsApp webhook |
 
 ## Project structure
 
 ```
 backend/app/main.py             routes, request validation, static file serving
 backend/app/scam_rules.py       check(text) -> Verdict: the scam rules
-backend/app/texts_ta.py         Tamil verdict strings
+backend/app/texts_ta.py         Tamil verdict strings and the bilingual WhatsApp replies
+backend/app/texts_en.py         English verdict strings for WhatsApp
+backend/app/reply_language.py   picks the WhatsApp reply language (Tamil or English)
 backend/app/speech.py           speech-to-text and text-to-speech seam, Sarvam adapters
 backend/app/config.py           settings from the environment
 backend/app/whatsapp_client.py  WhatsApp Cloud API client
 backend/app/whatsapp_bot.py     WhatsApp message handling
 backend/tests/                  pytest suite (fakes for Sarvam and WhatsApp)
-backend/eval/                   held-out messages and an accuracy report (python -m eval.run_eval, from backend/)
+backend/eval/                   held-out messages, a digital-arrest development set and an accuracy report (python -m eval.run_eval, from backend/)
 frontend/src/                   React + Vite app: components, hooks, API client, samples
 frontend/e2e/                   Playwright browser tests (screenshots, layout, accessibility)
 Dockerfile  docker-compose.yml  .env.example
@@ -120,6 +122,7 @@ Dockerfile  docker-compose.yml  .env.example
 - [docs/SPEC.md](docs/SPEC.md): user journeys and acceptance criteria
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): stack, modules, API contract and test commands
 - [docs/DECISIONS.md](docs/DECISIONS.md): architecture decision records
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): hosting the WhatsApp webhook on Render
 - [PRIVACY.md](PRIVACY.md): what is and is not stored
 - [CHANGELOG.md](CHANGELOG.md): what changed
 
