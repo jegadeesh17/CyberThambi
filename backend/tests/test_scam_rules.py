@@ -763,3 +763,109 @@ def test_a_bare_yaarukittayum_is_not_secrecy_but_with_solla_it_is() -> None:
 def test_payment_made_false_after_not_yet_or_not_even() -> None:
     for phrase in ("I have not yet paid", "haven't even paid", "I still have not paid"):
         assert not scam_rules.payment_made(phrase), phrase
+
+
+# --- A caller asking for an OTP is Danger ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Someone called and ask me to share my OTP",
+        "a man called from bank and asked my OTP",
+        "Bank la irundhu call panni OTP ketanga",
+        "போன் பண்ணி OTP கேட்டாங்க",
+        "caller asked for the OTP I received",
+        "they are calling me and want my OTP",
+        "they are calling me and asking OTP",
+        "I got a call from SBI asking for OTP",
+        "he rang me and wanted the OTP",
+        "Phone call vandhuchu, OTP venum nu sonnanga",
+        "phone pannanga OTP ketanga",
+        "kooptanga, OTP sollunga nu",
+        "அழைப்பு வந்தது, OTP சொல்லுங்கனு கேட்டாங்க",
+        "அழைத்து OTP கேட்டார்கள்",
+        "bank la irundhu call panni OTP ketanga, yaarukum sollaadhe nu sonnanga",
+        "போன்ல OTP சொல்லுங்க என்றார்கள்",
+    ],
+)
+def test_a_call_that_asks_for_an_otp_is_danger(text: str) -> None:
+    verdict = scam_rules.check(text)
+    assert verdict.level == "danger"
+    assert "ASK_OTP" in verdict.rule_ids
+
+
+@pytest.mark.parametrize(
+    ("text", "level"),
+    [
+        ("I got the OTP", "suspicious"),
+        ("please call me", "not_sure"),
+        ("my son called about dinner", "not_sure"),
+        ("OTP vandhuchu", "suspicious"),
+        ("OTP போன்ற விவரம் கேட்டாங்க", "suspicious"),
+        ("I need the OTP for the calendar app", "suspicious"),
+        ("OTP kettanga, recall pannunga", "suspicious"),
+    ],
+)
+def test_otp_without_a_call_word_keeps_its_level(text: str, level: str) -> None:
+    assert scam_rules.check(text).level == level
+
+
+def test_call_word_without_an_otp_ask_does_not_raise_the_level() -> None:
+    for text in ("Bank la irundhu call vandhuchu", "வங்கியிலிருந்து போன் வந்தது"):
+        verdict = scam_rules.check(text)
+        assert "ASK_OTP" not in verdict.rule_ids
+        assert verdict.level != "danger"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I got the OTP, please call me back",
+        "I will call my son and ask about this OTP",
+        "call me when you get the OTP",
+        "OTP vandha call pannu",
+        "phone call me about the OTP",
+    ],
+)
+def test_asking_someone_to_call_is_not_a_caller_rule_danger(text: str) -> None:
+    # A request to call, or a plan to call, does not say someone contacted the reader.
+    assert scam_rules.check(text).level != "danger"
+
+
+# --- Caller rule edge cases -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "போன்ல OTP வரலை",
+        "Amma call panni sonnanga OTP yaarukum sollaadhe nu",
+        "அம்மா போன் பண்ணி OTP யாருக்கும் சொல்லாதே என்றார்",
+        "Someone called and said do not share the OTP with anyone",
+        "அழைப்பு வந்தது, OTP யாருக்கும் சொல்ல வேண்டாம் என்றார்கள்",
+        "A man called and told me never share your OTP",
+        "I called customer care about my OTP",
+        "customer care ku call panni kettaen OTP vara illai",
+        "naan call panni OTP kettaen",
+        "I rang customer care and asked about the OTP",
+        "I called customer care about the OTP",
+    ],
+)
+def test_the_caller_rule_does_not_fire_on_a_warning_or_my_own_call(text: str) -> None:
+    assert scam_rules.check(text).level != "danger"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "போன்ல OTP கேட்டாங்க",
+        "phone la OTP ketta anga, call panni",
+        "Someone called me and asked the OTP",
+        "he called me and wanted my OTP",
+        "a man called me, asked for OTP",
+        "they rang me and asked OTP",
+    ],
+)
+def test_the_caller_rule_still_fires_on_an_incoming_call_asking_for_otp(text: str) -> None:
+    assert scam_rules.check(text).level == "danger"
