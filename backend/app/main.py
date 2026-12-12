@@ -263,7 +263,7 @@ class PublicHostGuardMiddleware:
                 host = raw_value.decode("latin-1").strip().lower()
                 if not host.startswith("[") and ":" in host:
                     host = host.rsplit(":", 1)[0]
-                return host
+                return host.rstrip(".")
         return ""
 
     @staticmethod

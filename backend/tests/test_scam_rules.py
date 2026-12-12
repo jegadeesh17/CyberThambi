@@ -923,3 +923,23 @@ def test_an_otp_ask_with_a_secrecy_warning_keeps_its_ask_rule_and_level(
     verdict = scam_rules.check(text)
     assert verdict.level == level
     assert "ASK_OTP" in verdict.rule_ids
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "caller said don't tell anyone, I need the OTP now",
+        "A man called from the bank, said my account will be blocked today, do not tell anyone, "
+        "the OTP will come, keep it ready",
+        "Bank manager called, said do not share OTP with anyone except me, "
+        "I will verify your KYC now",
+        "Caller said never share OTP, but you must enter OTP on our website to get refund",
+        "வங்கியிலிருந்து போன் பண்ணி கணக்கு முடக்கப்படும், OTP வரும், யாரிடமும் சொல்லாதீர்கள் என்றார்கள்",
+        "Courier guy called, said OTP is needed for delivery, don't share it with anyone else",
+    ],
+)
+def test_a_reported_call_with_a_secrecy_line_stays_danger_with_the_ask_rule(text: str) -> None:
+    # The caller's own "do not tell anyone" is part of the script, not a bank warning.
+    verdict = scam_rules.check(text)
+    assert verdict.level == "danger"
+    assert "ASK_OTP" in verdict.rule_ids

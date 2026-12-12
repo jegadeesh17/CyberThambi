@@ -1345,9 +1345,12 @@ def check(text: str) -> Verdict:
         for cue in CUES
         if _cue_matches(cue, tokens, compact) or (cue.rule_id == "ASK_LINK" and link_word)
     ]
-    # A message that only warns about OTPs ("never share your OTP") does not ask for one.
-    warning_only = any(cue.rule_id == "ASK_OTP" for cue in matched_cues) and _is_otp_warning_only(
-        tokens
+    # A forwarded message that only warns about OTPs ("never share your OTP") and names no
+    # caller does not ask for one. With a caller, a secrecy line is part of the scam script.
+    warning_only = (
+        any(cue.rule_id == "ASK_OTP" for cue in matched_cues)
+        and _is_otp_warning_only(tokens)
+        and not _has_call_word(tokens)
     )
     if warning_only:
         matched_cues = [cue for cue in matched_cues if cue.rule_id != "ASK_OTP"]
@@ -1355,7 +1358,9 @@ def check(text: str) -> Verdict:
     matched_groups: set[Group] = {cue.group for cue in matched_cues}
 
     ids = set(matched_ids)
-    caller_asks_otp = "ASK_OTP" in ids and _has_call_word(tokens)
+    caller_asks_otp = (
+        "ASK_OTP" in ids and _has_call_word(tokens) and not _is_otp_warning_only(tokens)
+    )
     level = _pick_level(
         ids, matched_groups, _digital_arrest_pattern(ids, tokens, compact), caller_asks_otp
     )

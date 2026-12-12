@@ -119,3 +119,16 @@ def test_hosted_domain_suffix_blocks_app_but_reaches_webhook_handler(
     webhook = client.get("/api/whatsapp/webhook", headers=headers)
     assert webhook.status_code == 403
     assert "not_found" not in webhook.text
+
+
+def test_hosted_domain_with_trailing_dot_is_still_public(client: TestClient) -> None:
+    main.app.dependency_overrides[get_settings] = lambda: Settings(
+        whatsapp_access_token="wa-token",
+        whatsapp_phone_number_id="123456",
+        whatsapp_verify_token="verify-secret",
+        whatsapp_app_secret="app-secret",
+        public_host_suffixes=("onrender.com",),
+    )
+    resp = client.get("/api/health", headers={"Host": "cyber-thambi.onrender.com."})
+    assert resp.status_code == 404
+    assert resp.json() == {"error": "not_found"}
