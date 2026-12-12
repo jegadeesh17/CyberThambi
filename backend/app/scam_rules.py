@@ -618,7 +618,11 @@ CUES: tuple[Cue, ...] = (
             "யார்கிட்டயும்சொல்லக்கூடாது",
             "யாருகிட்டயும்சொல்லாதீங்க",
             "யாருகிட்டயும்சொல்லக்கூடாது",
-            "yaarukittayum",
+            "yaarukittayumsollakudathu",
+            "yaarukittayumsollakoodathu",
+            "yaarukittayumsollatheenga",
+            "yaarukittayumsolladheenga",
+            "yaarukittayumsolladha",
             "யாரிடமும்சொல்லாதீர்கள்",
             "யாரிடமும்சொல்லாதே",
             "ரகசியமா",
@@ -657,10 +661,44 @@ CUES: tuple[Cue, ...] = (
     ),
 )
 
+# The secrecy cue minus its bare "secret" stem, which also matches "secretary". The level rule
+# adds "secret" back as a whole word.
+_SECRECY_CUE_WITHOUT_SECRET = Cue(
+    rule_id="PRESSURE_SECRET",
+    group="PRESSURE",
+    stems=tuple(
+        stem
+        for cue in CUES
+        if cue.rule_id == "PRESSURE_SECRET"
+        for stem in cue.stems
+        if stem != "secret"
+    ),
+)
+
 _HIGH_RISK_SOLO_RULES = frozenset({"PRETEXT_DIGITAL_ARREST", "ASK_REMOTE_APP"})
-# A police story plus "stay on the call" or "tell no one" is the digital-arrest pattern.
-_DIGITAL_ARREST_PRETEXTS = frozenset({"PRETEXT_POLICE", "PRETEXT_DIGITAL_ARREST"})
-_DIGITAL_ARREST_PRESSURES = frozenset({"PRESSURE_STAY_ON_CALL", "PRESSURE_SECRET"})
+# A police story plus "stay on the call" or "tell no one" is the digital-arrest pattern. The level
+# rule uses its own narrow authority words, not the police cue: that cue's substring stems also
+# match "customer", "policy" and parcel or courier talk, which bank and insurer notices contain.
+# Latin words must equal a whole token (or two joined tokens); Tamil-script stems may start a token
+# because Tamil suffixes attach to the word ("சிபிஐ-ல", "போலீஸ்கிட்ட").
+_AUTHORITY_WORDS = frozenset(
+    {
+        "police", "polees", "polis", "cbi", "ncb", "ed", "customs", "arrest", "arrested",
+        "warrant", "narcotics", "cybercrime", "cybercell", "moneylaundering", "digitalarrest",
+        "mumbaipolice",
+    }
+)  # fmt: skip
+_AUTHORITY_TAMIL_STEMS = (
+    "போலீஸ்",
+    "போலீசு",
+    "சிபிஐ",
+    "கைது",
+    "வாரண்ட்",
+    "சுங்கத்துறை",
+    "நார்காட்டிக்ஸ்",
+    "சைபர்செல்",
+)
+_SECRET_WORDS = frozenset({"secret", "secretly"})
 
 # Words that show a message is about a call, message or request, in Tamil script, Tanglish and
 # English. A message with none of them and no scam cue is probably not about a contact at all.
@@ -876,6 +914,7 @@ _SENT_CURRENCY_WORDS = frozenset({"rs", "rupees", "rupee", "inr"})
 # "was not paid", "never sent" and "didn't pay" say money has not gone out.
 _PAYMENT_VERBS = frozenset({"paid", "sent", "transferred", "transfered"})
 _NEGATION_WORDS = frozenset({"not", "never", "didnt", "wasnt", "hasnt", "havent", "isnt"})
+_NEGATION_FILLERS = frozenset({"yet", "even", "still"})
 _NEGATION_STEMS = frozenset({"didn", "wasn", "hasn", "haven", "hadn", "isn", "weren"})
 
 
@@ -932,9 +971,14 @@ def _without_negated_payments(tokens: list[str]) -> list[str]:
 
 
 def _negated(tokens: list[str], index: int) -> bool:
-    if index == 0:
+    # Look back over "yet", "even" and "still": "have not yet paid", "haven't even paid".
+    back = index - 1
+    while back >= 0 and tokens[back] in _NEGATION_FILLERS:
+        back -= 1
+    if back < 0:
         return False
-    prev = tokens[index - 1]
+    index = back + 1
+    prev = tokens[back]
     if prev in _NEGATION_WORDS:
         return True
     # The normaliser splits "didn't" into "didn" and "t".
@@ -992,14 +1036,40 @@ def _cue_matches(cue: Cue, tokens: list[str], compact: str) -> bool:
     return False
 
 
-def _pick_level(matched_ids: set[str], matched_groups: set[Group]) -> Level:
+def _has_authority(matched_ids: set[str], tokens: list[str]) -> bool:
+    if "PRETEXT_DIGITAL_ARREST" in matched_ids:
+        return True
+    for index, token in enumerate(tokens):
+        if token in _AUTHORITY_WORDS or token.startswith(_AUTHORITY_TAMIL_STEMS):
+            return True
+        if index + 1 < len(tokens) and token + tokens[index + 1] in _AUTHORITY_WORDS:
+            return True
+    return False
+
+
+def _has_pressure(matched_ids: set[str], tokens: list[str], compact: str) -> bool:
+    """Return True for "stay on the call" or secrecy, with "secret" only as a whole word."""
+    if "PRESSURE_STAY_ON_CALL" in matched_ids:
+        return True
+    if _SECRET_WORDS.intersection(tokens):
+        return True
+    return _cue_matches(_SECRECY_CUE_WITHOUT_SECRET, tokens, compact)
+
+
+def _digital_arrest_pattern(matched_ids: set[str], tokens: list[str], compact: str) -> bool:
+    return _has_authority(matched_ids, tokens) and _has_pressure(matched_ids, tokens, compact)
+
+
+def _pick_level(
+    matched_ids: set[str], matched_groups: set[Group], digital_arrest_pattern: bool = False
+) -> Level:
     if not matched_ids:
         return "not_sure"
     if matched_ids & _HIGH_RISK_SOLO_RULES:
         return "danger"
     if "ASK" in matched_groups and ("PRETEXT" in matched_groups or "PRESSURE" in matched_groups):
         return "danger"
-    if matched_ids & _DIGITAL_ARREST_PRETEXTS and matched_ids & _DIGITAL_ARREST_PRESSURES:
+    if digital_arrest_pattern:
         return "danger"
     return "suspicious"
 
@@ -1044,7 +1114,8 @@ def check(text: str) -> Verdict:
             matched_ids.append(cue.rule_id)
             matched_groups.add(cue.group)
 
-    level = _pick_level(set(matched_ids), matched_groups)
+    ids = set(matched_ids)
+    level = _pick_level(ids, matched_groups, _digital_arrest_pattern(ids, tokens, compact))
     rule_ids = tuple(matched_ids)
     signs = tuple(texts_ta.SIGNS[rule_id] for rule_id in rule_ids)
     headline_ta = texts_ta.HEADLINES[level]

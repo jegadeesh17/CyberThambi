@@ -466,3 +466,45 @@ def test_police_story_with_stay_on_call_or_secrecy_is_the_digital_arrest_pattern
 def test_digital_arrest_pattern_needs_both_a_police_story_and_a_pressure_cue() -> None:
     assert scam_rules.check("Police officer called about my complaint").level == "suspicious"
     assert scam_rules.check("Please stay on the call, do not tell anyone").level != "danger"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Dear Customer, your e-statement is ready. This message is confidential.",
+        "Dear customer, your policy renewal is due. Keep your policy number confidential.",
+        "I called customer care, they said please hold the line",
+        "Jio customer care la hold the line sonnaanga",
+        "LIC agent said policy details are confidential",
+        "Our society secretary said a courier came for you",
+        "Your parcel is out for delivery. Keep this confidential.",
+        "Gift parcel vandhuchu, amma kitta solladha surprise",
+    ],
+)
+def test_bank_insurer_and_delivery_boilerplate_is_not_danger(text: str) -> None:
+    assert scam_rules.check(text).level != "danger"
+
+
+@pytest.mark.parametrize("word", ["customer", "policy", "secretary", "courtesy", "parcel"])
+def test_everyday_words_fire_no_cue_used_by_the_digital_arrest_pattern(word: str) -> None:
+    text = f"the {word} said hello"
+    tokens = scam_rules.normalise_tokens(text)
+    compact = "".join(tokens)
+    assert not scam_rules._has_authority(set(), tokens)
+    assert not scam_rules._has_pressure(set(), tokens, compact)
+
+
+def test_secret_counts_as_pressure_only_as_a_whole_word() -> None:
+    assert scam_rules.check("CBI officer said keep it secret").level == "danger"
+    assert scam_rules.check("CBI officer said it secretly").level == "danger"
+    assert scam_rules.check("CBI officer spoke to the society secretary").level != "danger"
+
+
+def test_a_bare_yaarukittayum_is_not_secrecy_but_with_solla_it_is() -> None:
+    assert "PRESSURE_SECRET" not in scam_rules.check("yaarukittayum paesinaen").rule_ids
+    assert scam_rules.check("police nu sonnanga, yaarukittayum solla kudathu").level == "danger"
+
+
+def test_payment_made_false_after_not_yet_or_not_even() -> None:
+    for phrase in ("I have not yet paid", "haven't even paid", "I still have not paid"):
+        assert not scam_rules.payment_made(phrase), phrase
