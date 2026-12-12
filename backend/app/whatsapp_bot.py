@@ -4,6 +4,7 @@ import asyncio
 import logging
 import re
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -92,15 +93,13 @@ def _parse_single_message(raw: object) -> Incoming | None:
     return Incoming(message_id=message_id, from_number=from_number, kind="other")
 
 
-def parse_messages(payload: dict[str, Any]) -> list[Incoming]:
-    """Extract incoming messages from a Meta webhook payload, ignoring statuses and noise."""
+def _iter_webhook_values(payload: Any) -> Iterator[dict[str, Any]]:
+    """Yield each entry[].changes[].value dict of a Meta webhook payload, skipping bad parts."""
     if not isinstance(payload, dict):
-        return []
+        return
     entries = payload.get("entry")
     if not isinstance(entries, list):
-        return []
-
-    messages: list[Incoming] = []
+        return
     for entry in entries:
         if not isinstance(entry, dict):
             continue
@@ -111,15 +110,21 @@ def parse_messages(payload: dict[str, Any]) -> list[Incoming]:
             if not isinstance(change, dict):
                 continue
             value = change.get("value")
-            if not isinstance(value, dict):
-                continue
-            raw_messages = value.get("messages")
-            if not isinstance(raw_messages, list):
-                continue
-            for raw in raw_messages:
-                parsed = _parse_single_message(raw)
-                if parsed is not None:
-                    messages.append(parsed)
+            if isinstance(value, dict):
+                yield value
+
+
+def parse_messages(payload: dict[str, Any]) -> list[Incoming]:
+    """Extract incoming messages from a Meta webhook payload, ignoring statuses and noise."""
+    messages: list[Incoming] = []
+    for value in _iter_webhook_values(payload):
+        raw_messages = value.get("messages")
+        if not isinstance(raw_messages, list):
+            continue
+        for raw in raw_messages:
+            parsed = _parse_single_message(raw)
+            if parsed is not None:
+                messages.append(parsed)
     return messages
 
 
@@ -137,37 +142,27 @@ def log_statuses(payload: dict[str, Any]) -> None:
     Only the status, error code and error title are logged. Recipient numbers, message
     ids and error details are never read, because they can identify a person.
     """
-    if not isinstance(payload, dict):
-        return
-    entries = payload.get("entry")
-    if not isinstance(entries, list):
-        return
-    for entry in entries:
-        changes = entry.get("changes") if isinstance(entry, dict) else None
-        if not isinstance(changes, list):
+    for value in _iter_webhook_values(payload):
+        statuses = value.get("statuses")
+        if not isinstance(statuses, list):
             continue
-        for change in changes:
-            value = change.get("value") if isinstance(change, dict) else None
-            statuses = value.get("statuses") if isinstance(value, dict) else None
-            if not isinstance(statuses, list):
+        for raw in statuses:
+            if not isinstance(raw, dict):
                 continue
-            for raw in statuses:
-                if not isinstance(raw, dict):
-                    continue
-                status = _status_field(raw.get("status"), 20)
-                code = title = "-"
-                errors = raw.get("errors")
-                if isinstance(errors, list) and errors and isinstance(errors[0], dict):
-                    code = _status_field(errors[0].get("code"), 20)
-                    title = _status_field(errors[0].get("title"))
-                level = logging.WARNING if status == "failed" else logging.INFO
-                logger.log(
-                    level,
-                    "channel=whatsapp status=%s error_code=%s error_title=%s",
-                    status,
-                    code,
-                    title,
-                )
+            status = _status_field(raw.get("status"), 20)
+            code = title = "-"
+            errors = raw.get("errors")
+            if isinstance(errors, list) and errors and isinstance(errors[0], dict):
+                code = _status_field(errors[0].get("code"), 20)
+                title = _status_field(errors[0].get("title"))
+            level = logging.WARNING if status == "failed" else logging.INFO
+            logger.log(
+                level,
+                "channel=whatsapp status=%s error_code=%s error_title=%s",
+                status,
+                code,
+                title,
+            )
 
 
 # Characters WhatsApp treats as bold, italic, strike-through or monospace markers.
@@ -316,6 +311,95 @@ def _log_whatsapp(
     )
 
 
+@dataclass
+class _HandlerState:
+    """What handle_incoming logs at the end, kept outside the helpers so it survives an error."""
+
+    level: str | None = None
+    rule_ids: tuple[str, ...] = ()
+    notice: str | None = None
+    reply_lang: ReplyLang | None = None
+    lang_code: str | None = None
+    lang_p: float | None = None
+    stt_ms: int = 0
+    tts_ms: int = 0
+
+
+async def _transcribe_incoming(
+    msg: Incoming,
+    settings: Settings,
+    transcriber: Transcriber,
+    wa: WhatsAppClient,
+    state: _HandlerState,
+) -> str | None:
+    """Download and transcribe a voice note, recording language and timing in state.
+
+    Returns the heard text, or None after sending the matching failure reply.
+    """
+    try:
+        audio_bytes, mime = await wa.download_media(msg.media_id)
+    except WhatsAppError as exc:
+        logger.error("whatsapp_media_download_error class=%s", type(exc).__name__)
+        state.notice = "voice_down"
+        await wa.send_text(msg.from_number, texts_ta.WA_VOICE_DOWN)
+        return None
+    stt_start = time.monotonic()
+    try:
+        transcript = await asyncio.wait_for(
+            transcriber.transcribe_detect(audio_bytes, mime),
+            timeout=settings.stt_timeout_s,
+        )
+    except (SpeechError, TimeoutError):
+        state.stt_ms = int((time.monotonic() - stt_start) * 1000)
+        state.notice = "voice_down"
+        await wa.send_text(msg.from_number, texts_ta.WA_VOICE_DOWN)
+        return None
+    state.stt_ms = int((time.monotonic() - stt_start) * 1000)
+    heard = transcript.text.strip()[: settings.max_text_chars].strip()
+    if not heard:
+        state.notice = "cant_hear"
+        await wa.send_text(msg.from_number, texts_ta.WA_CANT_HEAR)
+        return None
+    state.lang_code = transcript.language_code
+    state.lang_p = transcript.language_probability
+    state.reply_lang = reply_language.from_voice(state.lang_code, state.lang_p)
+    return heard
+
+
+async def _send_voice_reply(
+    msg: Incoming,
+    settings: Settings,
+    synthesizer: Synthesizer,
+    wa: WhatsAppClient,
+    verdict: scam_rules.Verdict,
+    lang: VerdictLang,
+    state: _HandlerState,
+) -> None:
+    """Speak the verdict back as a voice note, recording the synthesis time in state."""
+    if lang == "en":
+        spoken_text, spoken_code = build_spoken_en(verdict), "en-IN"
+    else:
+        spoken_text, spoken_code = verdict.spoken_ta, TAMIL_LANGUAGE_CODE
+    tts_start = time.monotonic()
+    try:
+        mp3_bytes = await asyncio.wait_for(
+            synthesizer.synthesize(spoken_text, spoken_code),
+            timeout=settings.tts_timeout_s,
+        )
+    except (SpeechDisabled, SpeechError, TimeoutError) as exc:
+        state.tts_ms = int((time.monotonic() - tts_start) * 1000)
+        reason = "tts_timeout" if isinstance(exc, TimeoutError) else _reason_code(exc)
+        logger.warning("whatsapp_tts_failed reason=%s", reason)
+        return
+    state.tts_ms = int((time.monotonic() - tts_start) * 1000)
+
+    try:
+        media_id = await wa.upload_media(mp3_bytes, "audio/mpeg")
+        await wa.send_audio(msg.from_number, media_id)
+    except WhatsAppError as exc:
+        logger.error("whatsapp_audio_send_error class=%s", type(exc).__name__)
+
+
 async def handle_incoming(
     msg: Incoming,
     settings: Settings,
@@ -325,93 +409,62 @@ async def handle_incoming(
 ) -> None:
     """Process one incoming WhatsApp message without storing or logging user data."""
     total_start = time.monotonic()
-    stt_ms = 0
-    tts_ms = 0
-    level: str | None = None
-    rule_ids: tuple[str, ...] = ()
-    notice: str | None = None
-    reply_lang: ReplyLang | None = None
-    lang_code: str | None = None
-    lang_p: float | None = None
+    state = _HandlerState()
 
     try:
         if msg.kind == "ignore":
-            notice = "ignored"
+            state.notice = "ignored"
             return
 
         if msg.kind == "image_or_doc":
-            notice = "media_type"
+            state.notice = "media_type"
             await wa.send_text(msg.from_number, texts_ta.WA_MEDIA_TYPE_IT)
             return
 
         if msg.kind == "other":
-            notice = "unsupported"
+            state.notice = "unsupported"
             await wa.send_text(msg.from_number, texts_ta.WA_UNSUPPORTED)
             return
 
         if msg.kind == "audio":
-            try:
-                audio_bytes, mime = await wa.download_media(msg.media_id)
-            except WhatsAppError as exc:
-                logger.error("whatsapp_media_download_error class=%s", type(exc).__name__)
-                notice = "voice_down"
-                await wa.send_text(msg.from_number, texts_ta.WA_VOICE_DOWN)
+            heard = await _transcribe_incoming(msg, settings, transcriber, wa, state)
+            if heard is None:
                 return
-            stt_start = time.monotonic()
-            try:
-                transcript = await asyncio.wait_for(
-                    transcriber.transcribe_detect(audio_bytes, mime),
-                    timeout=settings.stt_timeout_s,
-                )
-            except (SpeechError, TimeoutError):
-                stt_ms = int((time.monotonic() - stt_start) * 1000)
-                notice = "voice_down"
-                await wa.send_text(msg.from_number, texts_ta.WA_VOICE_DOWN)
-                return
-            stt_ms = int((time.monotonic() - stt_start) * 1000)
-            heard = transcript.text.strip()[: settings.max_text_chars].strip()
-            if not heard:
-                notice = "cant_hear"
-                await wa.send_text(msg.from_number, texts_ta.WA_CANT_HEAR)
-                return
-            lang_code = transcript.language_code
-            lang_p = transcript.language_probability
-            reply_lang = reply_language.from_voice(lang_code, lang_p)
         else:
             heard = msg.text.strip()[: settings.max_text_chars].strip()
             if not heard:
-                notice = "unsupported"
+                state.notice = "unsupported"
                 await wa.send_text(msg.from_number, texts_ta.WA_UNSUPPORTED)
                 return
-            reply_lang = reply_language.from_text(heard)
+            state.reply_lang = reply_language.from_text(heard)
 
         if scam_rules.is_greeting(heard):
-            notice = "greeting"
+            state.notice = "greeting"
             await wa.send_text(msg.from_number, texts_ta.WA_WELCOME)
             return
 
-        if reply_lang == "unsupported":
-            notice = "lang_unsupported"
+        if state.reply_lang == "unsupported":
+            state.notice = "lang_unsupported"
             await wa.send_text(msg.from_number, texts_ta.WA_LANG_UNSUPPORTED)
             return
-        lang: VerdictLang = "en" if reply_lang == "en" else "ta"
+        lang: VerdictLang = "en" if state.reply_lang == "en" else "ta"
 
         verdict = scam_rules.check(heard)
         if verdict.level == "not_sure" and not scam_rules.has_call_context(heard):
-            notice = "off_topic"
+            state.notice = "off_topic"
             off_topic = texts_en.WA_OFF_TOPIC if lang == "en" else texts_ta.WA_OFF_TOPIC
             await wa.send_text(msg.from_number, off_topic)
             return
 
-        level = verdict.level
-        rule_ids = verdict.rule_ids
+        state.level = verdict.level
+        state.rule_ids = verdict.rule_ids
         if scam_rules.word_count(heard) <= 2:
-            notice = "more_detail"
+            state.notice = "more_detail"
 
         reply_text = format_reply(
             verdict,
             heard,
-            notice,
+            state.notice,
             max_chars=settings.whatsapp_reply_max_chars,
             from_voice=msg.kind == "audio",
             lang=lang,
@@ -425,42 +478,20 @@ async def handle_incoming(
         # A spoken reply goes only to people who sent a voice note, after the text and card.
         if not settings.spoken_reply or msg.kind != "audio":
             return
-
-        if lang == "en":
-            spoken_text, spoken_code = build_spoken_en(verdict), "en-IN"
-        else:
-            spoken_text, spoken_code = verdict.spoken_ta, TAMIL_LANGUAGE_CODE
-        tts_start = time.monotonic()
-        try:
-            mp3_bytes = await asyncio.wait_for(
-                synthesizer.synthesize(spoken_text, spoken_code),
-                timeout=settings.tts_timeout_s,
-            )
-        except (SpeechDisabled, SpeechError, TimeoutError) as exc:
-            tts_ms = int((time.monotonic() - tts_start) * 1000)
-            reason = "tts_timeout" if isinstance(exc, TimeoutError) else _reason_code(exc)
-            logger.warning("whatsapp_tts_failed reason=%s", reason)
-            return
-        tts_ms = int((time.monotonic() - tts_start) * 1000)
-
-        try:
-            media_id = await wa.upload_media(mp3_bytes, "audio/mpeg")
-            await wa.send_audio(msg.from_number, media_id)
-        except WhatsAppError as exc:
-            logger.error("whatsapp_audio_send_error class=%s", type(exc).__name__)
+        await _send_voice_reply(msg, settings, synthesizer, wa, verdict, lang, state)
     except Exception as exc:
         logger.error("whatsapp_handler_error class=%s", type(exc).__name__)
     finally:
         total_ms = int((time.monotonic() - total_start) * 1000)
         _log_whatsapp(
             kind=msg.kind,
-            level=level,
-            rule_ids=rule_ids,
-            notice=notice,
-            stt_ms=stt_ms,
-            tts_ms=tts_ms,
+            level=state.level,
+            rule_ids=state.rule_ids,
+            notice=state.notice,
+            stt_ms=state.stt_ms,
+            tts_ms=state.tts_ms,
             total_ms=total_ms,
-            reply_lang=reply_lang,
-            lang_code=lang_code,
-            lang_p=lang_p,
+            reply_lang=state.reply_lang,
+            lang_code=state.lang_code,
+            lang_p=state.lang_p,
         )
