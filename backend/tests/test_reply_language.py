@@ -132,3 +132,34 @@ def test_from_text_routes_every_eval_message_by_its_labelled_language() -> None:
                 mismatches.append((name, item["id"], item["lang"]))
     assert total > 0
     assert mismatches == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bank manager pesuraru, account block aagum, OTP sollu",
+        "OTP sollu illana account block",
+        "SBI KYC update pannalainaa account close aagum",
+        "Customs officer pesinaaru, my son arrest aaiduvan",
+    ],
+)
+def test_from_text_short_tanglish_with_english_nouns_is_tamil(text: str) -> None:
+    assert reply_language.from_text(text) == "ta"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Police officer called, digital arrest, I already sent money",
+        "my son called and said the police will arrest me, he asked for the OTP",
+        "Someone called saying they are from CBI",
+    ],
+)
+def test_from_text_english_retelling_with_function_words_stays_english(text: str) -> None:
+    assert reply_language.from_text(text) == "en"
+
+
+@pytest.mark.parametrize("probability", [1.5, -0.1])
+def test_from_voice_ignores_a_probability_outside_zero_to_one(probability: float) -> None:
+    assert reply_language.from_voice("en-IN", probability) == "ta"
+    assert reply_language.from_voice("hi-IN", probability) == "ta"

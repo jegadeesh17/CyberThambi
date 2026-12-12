@@ -123,7 +123,7 @@ def _clean_probability(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     number = float(value)
-    return number if math.isfinite(number) else None
+    return number if math.isfinite(number) and 0.0 <= number <= 1.0 else None
 
 
 class SarvamSynthesizer:

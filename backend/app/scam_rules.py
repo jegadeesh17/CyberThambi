@@ -217,7 +217,11 @@ CUES: tuple[Cue, ...] = (
             "ifsc",
             "ஆதார்எண்",
             "ஆதார்நம்பர",
-            "ஆதார்கார்டு",
+            "ஆதார்கார்டுகொடு",
+            "ஆதார்கார்டுகுடு",
+            "ஆதார்கார்டுஅனுப்ப",
+            "ஆதார்கார்டுசொல்ல",
+            "ஆதார்கார்டுஷேர்",
             "ஆதார்விவரம்",
             "ஆதார்டீடெயில்",
             "ஆதார்ஓடிபி",
@@ -266,6 +270,14 @@ CUES: tuple[Cue, ...] = (
             "trai",
             "simblock",
             "moneylaundering",
+            # The drugs-parcel and Mumbai-police script. Also in news and everyday talk, so these
+            # raise suspicion but never reach danger without an ask or pressure cue.
+            "drugsparcel",
+            "drugparcel",
+            "mumbaipolice",
+            "போதைபொருள்பார்சல்",
+            "போதைப்பொருள்பார்சல்",
+            "மும்பைபோலீஸ்",
             "போலீஸ்",
             "காவல்",
             "சிபிஐ",
@@ -301,19 +313,15 @@ CUES: tuple[Cue, ...] = (
             "டிஜிடல்அரெஸ்ட்",
             "டிஜிட்டல்அரஸ்ட்",
             "வீடியோகால்கைது",
-            # The script behind a digital arrest: a drugs parcel in the victim's name, a
-            # "Mumbai police" officer, and an order not to cut the video call.
-            "drugsparcel",
-            "drugparcel",
-            "parcelwithdrug",
-            "parcelcontainingdrug",
-            "mumbaipolice",
-            "callcutpanna",
-            "callacutpanna",
-            "callahcutpanna",
-            "போதைபொருள்பார்சல்",
-            "போதைப்பொருள்பார்சல்",
-            "மும்பைபோலீஸ்",
+            # The script behind a digital arrest includes an order not to cut the video call.
+            # Only the negative forms are listed: "call cut panna poren" is a harmless "I will
+            # hang up", and "don't cut" in the imperative is too common between family members.
+            "callcutpannama",
+            "callcutpannaama",
+            "callacutpannama",
+            "callacutpannaama",
+            "callahcutpannama",
+            "callahcutpannaama",
             "காலகட்பண்ணாம",
             "கால்கட்பண்ணாம",
         ),
@@ -572,6 +580,12 @@ CUES: tuple[Cue, ...] = (
             "cutpannadha",
             "cutpannathinga",
             "cutpannadhe",
+            "callcutpannakudathu",
+            "callcutpannakoodathu",
+            "callacutpannakudathu",
+            "callacutpannakoodathu",
+            "callahcutpannakudathu",
+            "callahcutpannakoodathu",
             "போனைகட்பண்ணாதீங்க",
             "கட்பண்ணாதீங்க",
             "கட்பண்ணாதே",
@@ -579,6 +593,8 @@ CUES: tuple[Cue, ...] = (
             "இணைப்பைதுண்டிக்காதீங்க",
             "லைன்லயேஇருங்க",
             "கால்லயேஇருங்க",
+            "வீடியோகால்லயேஇருங்க",
+            "கால்லவந்துஉக்காருங்க",
         ),
     ),
     Cue(
@@ -599,6 +615,10 @@ CUES: tuple[Cue, ...] = (
             "sollathinga",
             "solladhe",
             "யார்கிட்டயும்சொல்லாதீங்க",
+            "யார்கிட்டயும்சொல்லக்கூடாது",
+            "யாருகிட்டயும்சொல்லாதீங்க",
+            "யாருகிட்டயும்சொல்லக்கூடாது",
+            "yaarukittayum",
             "யாரிடமும்சொல்லாதீர்கள்",
             "யாரிடமும்சொல்லாதே",
             "ரகசியமா",
@@ -638,6 +658,9 @@ CUES: tuple[Cue, ...] = (
 )
 
 _HIGH_RISK_SOLO_RULES = frozenset({"PRETEXT_DIGITAL_ARREST", "ASK_REMOTE_APP"})
+# A police story plus "stay on the call" or "tell no one" is the digital-arrest pattern.
+_DIGITAL_ARREST_PRETEXTS = frozenset({"PRETEXT_POLICE", "PRETEXT_DIGITAL_ARREST"})
+_DIGITAL_ARREST_PRESSURES = frozenset({"PRESSURE_STAY_ON_CALL", "PRESSURE_SECRET"})
 
 # Words that show a message is about a call, message or request, in Tamil script, Tanglish and
 # English. A message with none of them and no scam cue is probably not about a contact at all.
@@ -850,6 +873,11 @@ _PAID_WHOLE_WORDS = frozenset({"paid", "transferred", "transfered"})
 # between "sent" and the first digit token.
 _SENT_CURRENCY_WORDS = frozenset({"rs", "rupees", "rupee", "inr"})
 
+# "was not paid", "never sent" and "didn't pay" say money has not gone out.
+_PAYMENT_VERBS = frozenset({"paid", "sent", "transferred", "transfered"})
+_NEGATION_WORDS = frozenset({"not", "never", "didnt", "wasnt", "hasnt", "havent", "isnt"})
+_NEGATION_STEMS = frozenset({"didn", "wasn", "hasn", "haven", "hadn", "isn", "weren"})
+
 
 def _token_matches_stem(stem: str, tok: str) -> bool:
     if len(stem) <= _SHORT_STEM_MAX_LEN:
@@ -882,7 +910,7 @@ def is_greeting(text: str) -> bool:
 
 def payment_made(text: str) -> bool:
     """Return True when text says the person has already sent or paid money."""
-    tokens = normalise_tokens(text)
+    tokens = _without_negated_payments(normalise_tokens(text))
     compact = "".join(tokens)
     for stem in PAID_STEMS:
         if stem in _PAID_WHOLE_WORDS:
@@ -891,6 +919,26 @@ def payment_made(text: str) -> bool:
         elif stem in compact:
             return True
     return _sent_amount(tokens)
+
+
+def _without_negated_payments(tokens: list[str]) -> list[str]:
+    """Drop "paid", "sent" and "transferred" that follow a negation, as in "was not paid"."""
+    kept: list[str] = []
+    for index, token in enumerate(tokens):
+        if token in _PAYMENT_VERBS and _negated(tokens, index):
+            continue
+        kept.append(token)
+    return kept
+
+
+def _negated(tokens: list[str], index: int) -> bool:
+    if index == 0:
+        return False
+    prev = tokens[index - 1]
+    if prev in _NEGATION_WORDS:
+        return True
+    # The normaliser splits "didn't" into "didn" and "t".
+    return prev == "t" and index >= 2 and tokens[index - 2] in _NEGATION_STEMS
 
 
 def _sent_amount(tokens: list[str]) -> bool:
@@ -950,6 +998,8 @@ def _pick_level(matched_ids: set[str], matched_groups: set[Group]) -> Level:
     if matched_ids & _HIGH_RISK_SOLO_RULES:
         return "danger"
     if "ASK" in matched_groups and ("PRETEXT" in matched_groups or "PRESSURE" in matched_groups):
+        return "danger"
+    if matched_ids & _DIGITAL_ARREST_PRETEXTS and matched_ids & _DIGITAL_ARREST_PRESSURES:
         return "danger"
     return "suspicious"
 

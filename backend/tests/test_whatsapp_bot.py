@@ -1234,3 +1234,14 @@ def test_build_spoken_en_stays_under_400_characters_even_with_long_signs(
     spoken = whatsapp_bot.build_spoken_en(verdict)
     assert len(spoken) < 400
     assert spoken.startswith(texts_en.HEADLINES[verdict.level])
+
+
+def test_unpaid_bill_text_gets_no_already_paid_steps() -> None:
+    text = (
+        "Your electricity bill was not paid, power will be disconnected tonight, call this number"
+    )
+    assert not scam_rules.payment_made(text)
+    wa, _ = _run_text(text, spoken_reply=False)
+    body = str(wa.calls[0][1][1])
+    assert texts_en.WA_ALREADY_PAID not in body
+    assert texts_ta.WA_ALREADY_PAID not in body

@@ -16,8 +16,10 @@ _TAMIL_RANGE = (0x0B80, 0x0BFF)
 _OTHER_INDIC_RANGES = ((0x0900, 0x0B7F), (0x0C00, 0x0D7F))
 
 _MIN_ENGLISH_FUNCTION_WORDS = 1
-# Bare "call" and "now" are left out: they appear in short Tanglish-style messages such as
-# "Digital arrest CBI call, share OTP now", which should keep the Tamil reply.
+# Only true function words count: pronouns, articles, auxiliaries, prepositions, conjunctions and
+# the reporting verbs of an English retelling. Nouns and verbs that Tanglish sentences borrow whole
+# ("call", "now", "account", "money", "sent", "bank", "OTP", "police") are left out, so short
+# messages such as "OTP sollu illana account block" keep the Tamil reply.
 
 _ENGLISH_FUNCTION_WORDS = frozenset(
     {
@@ -25,8 +27,8 @@ _ENGLISH_FUNCTION_WORDS = frozenset(
         "her", "him", "they", "them", "it", "this", "that", "there", "here", "someone",
         "somebody", "is", "are", "was", "were", "be", "been", "am", "do", "did", "does", "have",
         "has", "had", "will", "would", "can", "could", "and", "or", "but", "to", "of", "in", "on",
-        "at", "for", "with", "from", "by", "about", "said", "asked", "told", "sent", "already",
-        "called", "calling", "money", "account", "not", "no", "yes", "if", "so",
+        "at", "for", "with", "from", "by", "about", "said", "asked", "told", "already",
+        "called", "calling", "not", "no", "yes", "if", "so",
         "then", "what", "who", "how", "when", "please",
     }
 )  # fmt: skip
@@ -47,6 +49,13 @@ _TANGLISH_MARKERS = frozenset(
 # A longer Latin word ending in one of these is Tanglish ("sollunga", "vandhuchu", "pannaten").
 _TANGLISH_SUFFIXES = ("nga", "ngo", "chu", "ten", "tten", "num")
 _MIN_SUFFIX_WORD_LEN = 4
+# Tanglish verb endings ("account block aagum", "OTP sollu", "pesuraaru", "pannalainaa") and the
+# stems "pesu" and "pesi" ("speak") that no English word starts with.
+_TANGLISH_ENDINGS = (
+    "aagum", "agum", "sollu", "ruru", "naru", "naaru", "aaru", "lainaa", "laina", "illana",
+    "illaina", "aaiduvan", "aiduvan",
+)  # fmt: skip
+_TANGLISH_PREFIXES = ("pesu", "pesi")
 # English words that happen to end in one of those suffixes.
 _ENGLISH_SUFFIX_WORDS = frozenset(
     {
@@ -66,7 +75,7 @@ def _usable_probability(probability: object) -> float | None:
     if isinstance(probability, bool) or not isinstance(probability, (int, float)):
         return None
     value = float(probability)
-    return value if math.isfinite(value) else None
+    return value if math.isfinite(value) and 0.0 <= value <= 1.0 else None
 
 
 def from_voice(language_code: str | None, probability: float | None) -> ReplyLang:
@@ -99,6 +108,8 @@ def _script_of(char: str) -> Literal["tamil", "other_indic", "none"]:
 
 def _is_tanglish_marker(word: str) -> bool:
     if word in _TANGLISH_MARKERS:
+        return True
+    if word.endswith(_TANGLISH_ENDINGS) or word.startswith(_TANGLISH_PREFIXES):
         return True
     return (
         len(word) >= _MIN_SUFFIX_WORD_LEN

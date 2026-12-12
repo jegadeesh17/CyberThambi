@@ -351,3 +351,16 @@ def test_disabled_speech_synthesize_accepts_a_language_code_and_still_rejects() 
         asyncio.run(speech.DisabledSpeech().synthesize("text", "en-IN"))
     with pytest.raises(speech.SpeechDisabled):
         asyncio.run(speech.DisabledSpeech().synthesize("text"))
+
+
+@pytest.mark.parametrize("probability", [1.5, -0.1])
+def test_transcribe_detect_treats_a_probability_outside_zero_to_one_as_missing(
+    probability: float,
+) -> None:
+    result = _detect(
+        httpx.Response(
+            200,
+            json={"transcript": "x", "language_code": "en-IN", "language_probability": probability},
+        )
+    )
+    assert result == speech.Transcript("x", "en-IN", None)

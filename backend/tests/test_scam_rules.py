@@ -1,5 +1,6 @@
 from dataclasses import fields
 
+import pytest
 from app import scam_rules, texts_ta
 
 
@@ -33,12 +34,13 @@ def test_digital_arrest_descriptions_in_three_languages_score_danger() -> None:
         "found in my name. He said I will be arrested and must stay on the call.",
         "paati oru video call vandhuchu CBI officer nu sonnanga. ungal peyril drugs parcel "
         "pidichirukkom. call a cut panna kudathu nu sonnanga",
-        "சிபிஐ ஆபீசர்னு சொன்னாங்க. என் பேர்ல போதை பொருள் பார்சல் புடிச்சிருக்காங்களாம்.",
+        "சிபிஐ ஆபீசர்னு சொன்னாங்க. என் பேர்ல போதை பொருள் பார்சல் புடிச்சிருக்காங்களாம். "
+        "கால கட் பண்ணாம இருக்கணும்னு சொன்னாங்க.",
     )
     for sample in samples:
         verdict = scam_rules.check(sample)
         assert verdict.level == "danger", sample
-        assert "PRETEXT_DIGITAL_ARREST" in verdict.rule_ids, sample
+        assert "PRETEXT_POLICE" in verdict.rule_ids, sample
 
 
 def test_tanglish_order_not_to_cut_video_call_scores_danger() -> None:
@@ -47,10 +49,11 @@ def test_tanglish_order_not_to_cut_video_call_scores_danger() -> None:
     assert "PRETEXT_DIGITAL_ARREST" in verdict.rule_ids
 
 
-def test_mumbai_police_video_call_scores_danger() -> None:
+def test_mumbai_police_video_call_alone_is_suspicious_not_danger() -> None:
     verdict = scam_rules.check("மும்பை போலீஸ் ஆபீசர்கிட்ட லைன் கொடுத்தாங்க, வீடியோ கால்ல வாங்க")
-    assert verdict.level == "danger"
-    assert "PRETEXT_DIGITAL_ARREST" in verdict.rule_ids
+    assert verdict.level == "suspicious"
+    assert "PRETEXT_POLICE" in verdict.rule_ids
+    assert "PRETEXT_DIGITAL_ARREST" not in verdict.rule_ids
 
 
 def test_police_visit_asking_for_aadhaar_copy_is_not_danger() -> None:
@@ -394,3 +397,72 @@ def test_payment_made_does_not_change_the_verdict() -> None:
     assert scam_rules.check(text) == before
     assert before.level != "not_sure"
     assert scam_rules.check("I paid the school fees").level == "not_sure"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Naan call cut panna poren, appuram pesuren",
+        "Amma call cut pannaadha, naan thirumba kooptren",
+        "Amazon delivery boy called, parcel with drugstore medicines arriving",
+        "News: customs seized a drug parcel at Chennai airport today",
+        "My cousin got a job in Mumbai police, he called to share the news",
+        "Mumbai police",
+        "மும்பை போலீஸ்",
+        "போலீஸ் பாஸ்போர்ட் வெரிஃபிகேஷனுக்கு வந்தாங்க, ஆதார் கார்டு காப்பி கேட்டாங்க",
+    ],
+)
+def test_harmless_text_with_digital_arrest_lookalikes_is_not_danger(text: str) -> None:
+    assert scam_rules.check(text).level != "danger"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Video call ah cut pannaama irunga",
+        "call a cut pannama iruka sonnanga",
+        "கால கட் பண்ணாம இருக்கணும்னு சொன்னாங்க",
+    ],
+)
+def test_telling_someone_not_to_cut_the_call_is_a_digital_arrest_cue(text: str) -> None:
+    assert "PRETEXT_DIGITAL_ARREST" in scam_rules.check(text).rule_ids
+    assert scam_rules.check(text).level == "danger"
+
+
+def test_drugs_parcel_and_mumbai_police_raise_suspicion_not_solo_danger() -> None:
+    for text in ("drug parcel in your name", "Mumbai police officer", "போதைப்பொருள் பார்சல்"):
+        verdict = scam_rules.check(text)
+        assert "PRETEXT_POLICE" in verdict.rule_ids, text
+        assert "PRETEXT_DIGITAL_ARREST" not in verdict.rule_ids, text
+
+
+def test_payment_made_false_when_the_payment_is_negated() -> None:
+    for phrase in (
+        "Your electricity bill was not paid, power will be disconnected tonight",
+        "I never paid them",
+        "I didn't pay, I have not sent 5000",
+        "he didn't sent 20000",
+        "money was not transferred",
+        "bill wasnt paid",
+    ):
+        assert not scam_rules.payment_made(phrase), phrase
+    assert scam_rules.payment_made("I did not hesitate and paid them")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "A CBI officer said stay on the call and do not tell anyone",
+        "police officer nu sonnanga, yaarkittayum solla kudathu",
+        "மும்பை போலீஸ் ஆபீசர் வீடியோ கால்ல உக்காருங்கன்னார், வீட்ல யார்கிட்டயும் சொல்லக்கூடாது",
+    ],
+)
+def test_police_story_with_stay_on_call_or_secrecy_is_the_digital_arrest_pattern(
+    text: str,
+) -> None:
+    assert scam_rules.check(text).level == "danger"
+
+
+def test_digital_arrest_pattern_needs_both_a_police_story_and_a_pressure_cue() -> None:
+    assert scam_rules.check("Police officer called about my complaint").level == "suspicious"
+    assert scam_rules.check("Please stay on the call, do not tell anyone").level != "danger"
