@@ -277,6 +277,85 @@ def test_whole_word_link_is_a_link_ask(text: str) -> None:
     assert "ASK_LINK" in scam_rules.check(text).rule_ids
 
 
+def test_link_word_before_another_word_does_not_join_across_the_gap() -> None:
+    digital_arrest = scam_rules.check("இந்த லிங்க் டிஜிட்டல் கைது")
+    assert digital_arrest.level == "danger"
+    assert "ASK_LINK" in digital_arrest.rule_ids
+    assert "PRETEXT_DIGITAL_ARREST" in digital_arrest.rule_ids
+    for text in ("இந்த லிங்க் டிபாசிட் பண்ணுங்க", "இந்த லிங்க் டு ஓபன் பண்ணுங்க"):
+        assert "ASK_LINK" in scam_rules.check(text).rule_ids
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Your mobile number is linked with account XX1234 at SBI",
+        "your number is linked with bank account",
+        "linking account",
+        "My PAN is linked to Aadhaar",
+        "Aadhaar is linked to money laundering",
+    ],
+)
+def test_linked_and_linking_are_not_a_link_ask(text: str) -> None:
+    assert "ASK_LINK" not in scam_rules.check(text).rule_ids
+
+
+def test_a_linked_account_notice_keeps_its_suspicious_level() -> None:
+    verdict = scam_rules.check("Your mobile number is linked with account XX1234 at SBI")
+    assert verdict.level == "suspicious"
+
+
+@pytest.mark.parametrize("text", ["click this link", "linku anuppunga"])
+def test_link_ask_survives_exact_word_matching(text: str) -> None:
+    assert "ASK_LINK" in scam_rules.check(text).rule_ids
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "please send your photo before 10 tomorrow, urgent",
+        "send the documents by 2024 March",
+        "send it to 9876543210",
+        "send OTP 4521",
+        "send me the bank details at 9 30",
+        "send thousands of wishes",
+        "நாளைக்கு 10 மணிக்கு போட்டோ அனுப்புங்க",
+        "send the photo at 10 am",
+        "send the form by 5 o'clock",
+    ],
+)
+def test_a_number_that_is_not_an_amount_is_not_a_money_ask(text: str) -> None:
+    assert "ASK_PAY" not in scam_rules.check(text).rule_ids
+
+
+def test_a_photo_request_with_a_time_keeps_its_suspicious_level() -> None:
+    verdict = scam_rules.check("please send your photo before 10 tomorrow, urgent")
+    assert verdict.level == "suspicious"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "உடனே 5000 அனுப்புங்க",
+        "send 2000 now",
+        "send ₹500",
+        "send rs 500",
+        "5000 rupees send pannunga",
+        "ரெண்டு லட்சம் அனுப்பச் சொன்னார்",
+        "20000 அனுப்புங்க",
+    ],
+)
+def test_amount_beside_send_verb_is_a_money_ask(text: str) -> None:
+    assert "ASK_PAY" in scam_rules.check(text).rule_ids
+
+
+def test_a_bare_send_with_a_police_story_stays_suspicious_without_a_money_ask() -> None:
+    # Accepted trade-off: with no amount the send verb alone is not read as money.
+    verdict = scam_rules.check("உடனே அனுப்புங்க போலீஸ் கேஸ்")
+    assert "ASK_PAY" not in verdict.rule_ids
+    assert verdict.level == "suspicious"
+
+
 def test_advice_lists_each_asked_thing_at_most_twice_in_cue_order() -> None:
     verdict = scam_rules.check("send OTP, install the app, click the link, share Aadhaar urgent")
     asked = [rid for rid in verdict.rule_ids if rid in texts_ta.ADVICE_BY_RULE]

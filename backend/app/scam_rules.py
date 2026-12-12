@@ -197,9 +197,6 @@ CUES: tuple[Cue, ...] = (
             "கிளிக்",
             "இணைப்பைகிளிக்",
         ),
-        # Whole words only: "linkedin" must not count, but "link", "links" and the Tanglish
-        # "linku" and "linka" do.
-        word_stems=("link", "links", "linku", "linka"),
     ),
     Cue(
         rule_id="ASK_ID_DETAILS",
@@ -715,15 +712,39 @@ _SECRET_WORDS = frozenset({"secret", "secretly"})
 _SEND_VERB_TAMIL = ("அனுப்பு", "அனுப்ப")
 _SEND_VERB_LATIN_PREFIXES = ("anupu", "anuppu")
 _SEND_VERB_ENGLISH = "send"
-_AMOUNT_NUMBER = re.compile(r"\d{2,}")
+# A number or amount word counts only within this many tokens of the send verb; a rupee marker
+# ("rs", "rupees", "ரூபாய்", or the rupee sign) may sit one token further away.
+_AMOUNT_WINDOW = 2
+_RUPEE_WINDOW = 3
+_NUMBER_AT_START = re.compile(r"\d+")
+# Numbers that are not money: a phone number, a year, a clock time, or a code that was asked for.
+_MIN_AMOUNT_DIGITS = 2
+_PHONE_DIGITS = 10
+_YEAR_LEAD_WORDS = frozenset(
+    {"by", "in", "of", "before", "during", "since", "till", "until", "year"}
+)
+_MONTHS = frozenset(
+    {
+        "january", "february", "march", "april", "may", "june", "july", "august", "september",
+        "october", "november", "december", "jan", "feb", "mar", "apr", "jun", "jul", "aug",
+        "sep", "sept", "oct", "nov", "dec",
+    }
+)  # fmt: skip
+_CLOCK_WORDS = frozenset({"am", "pm", "oclock", "o"})
+_CLOCK_TAMIL = "மணி"
+_CODE_WORDS = frozenset({"otp", "pin", "password", "passcode", "code", "cvv", "ஓடிபி", "பின்"})
 # Amounts said in words ("ரெண்டு லட்சம் அனுப்பு", "send two lakh") count like a written number.
-_AMOUNT_TAMIL_WORDS = ("ரூபாய்", "லட்ச", "ஆயிர", "கோடி")
-_AMOUNT_LATIN_PREFIXES = ("rupee", "lakh", "crore", "thousand")
-_AMOUNT_LATIN_WORDS = frozenset({"rs", "lac"})
+_AMOUNT_TAMIL_WORDS = ("லட்ச", "ஆயிர", "கோடி")
+_AMOUNT_LATIN_PREFIXES = ("lakh", "crore", "thousand")
+_AMOUNT_LATIN_WORDS = frozenset({"lac"})
 _RUPEE_SIGN = "₹"
-# Tamil renderings of "LinkedIn", which contain the Tamil "link" stem. They are blanked out before
-# the cues run so that a LinkedIn mention is not read as a link ask.
+_RUPEE_TAMIL = "ரூபாய்"
+_RUPEE_LATIN_PREFIX = "rupee"
+# Tamil renderings of "LinkedIn", which contain the Tamil "link" stem. They are dropped before the
+# cues run so that a LinkedIn mention is not read as a link ask.
 _LINKEDIN_TAMIL = ("லிங்க்ட்", "லிங்க்டு", "லிங்க்டி")
+# The link words are matched as whole tokens: "linked" and "linking" are about accounts, not links.
+_LINK_WORDS = frozenset({"link", "links", "linku", "linka"})
 
 # Words that show a message is about a call, message or request, in Tamil script, Tanglish and
 # English. A message with none of them and no scam cue is probably not about a contact at all.
@@ -1085,25 +1106,70 @@ def _digital_arrest_pattern(matched_ids: set[str], tokens: list[str], compact: s
     return _has_authority(matched_ids, tokens) and _has_pressure(matched_ids, tokens, compact)
 
 
-def _send_verb_with_amount(text: str, tokens: list[str]) -> bool:
-    """Return True when a send verb and an amount marker are both in the message."""
-    has_verb = any(
-        _SEND_VERB_ENGLISH == tok
+def _is_send_verb(tok: str) -> bool:
+    return (
+        tok == _SEND_VERB_ENGLISH
         or tok.startswith(_SEND_VERB_LATIN_PREFIXES)
         or any(verb in tok for verb in _SEND_VERB_TAMIL)
-        for tok in tokens
     )
-    if not has_verb:
+
+
+def _is_rupee_marker(tok: str) -> bool:
+    return tok == "rs" or tok.startswith(_RUPEE_LATIN_PREFIX) or _RUPEE_TAMIL in tok
+
+
+def _is_amount_number(tokens: list[str], index: int) -> bool:
+    """Return True for a number that reads as money, not a phone number, year, time or code."""
+    tok = tokens[index]
+    found = _NUMBER_AT_START.match(tok)
+    if not found or len(found.group()) < _MIN_AMOUNT_DIGITS:
         return False
-    if _RUPEE_SIGN in text:
-        return True
-    return any(
-        _AMOUNT_NUMBER.search(tok)
-        or tok in _AMOUNT_LATIN_WORDS
+    digits, rest = found.group(), tok[found.end() :]
+    prev = tokens[index - 1] if index else ""
+    nxt = tokens[index + 1] if index + 1 < len(tokens) else ""
+    if len(digits) >= _PHONE_DIGITS or prev in _CODE_WORDS or prev == "at":
+        return False
+    if (
+        len(digits) == 4
+        and digits[:2] in ("19", "20")
+        and (prev in _YEAR_LEAD_WORDS or nxt in _MONTHS)
+    ):
+        return False
+    if rest in _CLOCK_WORDS or rest.startswith(_CLOCK_TAMIL):
+        return False
+    return not (nxt in _CLOCK_WORDS or nxt.startswith(_CLOCK_TAMIL))
+
+
+def _is_amount_word(tokens: list[str], index: int) -> bool:
+    tok = tokens[index]
+    nxt = tokens[index + 1] if index + 1 < len(tokens) else ""
+    said_in_words = (
+        tok in _AMOUNT_LATIN_WORDS
         or tok.startswith(_AMOUNT_LATIN_PREFIXES)
         or any(word in tok for word in _AMOUNT_TAMIL_WORDS)
-        for tok in tokens
     )
+    # "thousands of wishes" is a figure of speech, not a sum.
+    return said_in_words and nxt != "of"
+
+
+def _send_verb_with_amount(text: str) -> bool:
+    """Return True when a send verb has an amount marker close beside it."""
+    # The rupee sign is not a letter, so it is spelled "rs" before the text is split into tokens.
+    tokens = normalise_tokens(text.replace(_RUPEE_SIGN, " rs "))
+    for verb_at, tok in enumerate(tokens):
+        if not _is_send_verb(tok):
+            continue
+        first = max(0, verb_at - _RUPEE_WINDOW)
+        for at in range(first, min(len(tokens), verb_at + _RUPEE_WINDOW + 1)):
+            if at == verb_at:
+                continue
+            if _is_rupee_marker(tokens[at]):
+                return True
+            if abs(at - verb_at) <= _AMOUNT_WINDOW and (
+                _is_amount_number(tokens, at) or _is_amount_word(tokens, at)
+            ):
+                return True
+    return False
 
 
 def _pick_level(
@@ -1169,16 +1235,19 @@ def _build_spoken_ta(
 
 def check(text: str) -> Verdict:
     """Evaluate input text against deterministic scam cues and return a Verdict."""
-    tokens = normalise_tokens(text)
+    tokens = [t for t in normalise_tokens(text) if not t.startswith(_LINKEDIN_TAMIL)]
     compact = "".join(tokens)
-    for linkedin in _LINKEDIN_TAMIL:
-        compact = compact.replace(linkedin, "_")
-    send_with_amount = _send_verb_with_amount(text, tokens)
+    send_with_amount = _send_verb_with_amount(text)
+    link_word = any(tok in _LINK_WORDS for tok in tokens)
 
     matched_ids: list[str] = []
     matched_groups: set[Group] = set()
     for cue in CUES:
-        if _cue_matches(cue, tokens, compact) or (cue.rule_id == "ASK_PAY" and send_with_amount):
+        if (
+            _cue_matches(cue, tokens, compact)
+            or (cue.rule_id == "ASK_PAY" and send_with_amount)
+            or (cue.rule_id == "ASK_LINK" and link_word)
+        ):
             matched_ids.append(cue.rule_id)
             matched_groups.add(cue.group)
 
