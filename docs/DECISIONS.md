@@ -17,8 +17,17 @@ Why Cyber Thambi is built the way it is: one record per significant decision, ol
 | [ADR-0011](#adr-0011-whitespace-word-count-for-the-tell-me-more-rule) | Whitespace word count for the tell-me-more rule | Accepted | 2026-11-27 |
 | [ADR-0012](#adr-0012-stem-substring-matching-and-its-false-alarms) | Stem substring matching and its false alarms | Accepted | 2026-11-27 |
 | [ADR-0013](#adr-0013-bundled-noto-sans-tamil-fonts) | Bundled Noto Sans Tamil fonts | Accepted | 2026-11-28 |
-| [ADR-0014](#adr-0014-whatsapp-voice-note-contact-as-the-main-channel-web-app-as-keyless-demo) | WhatsApp voice-note contact as the main channel; web app as keyless demo | Accepted | 2026-11-29 |
+| [ADR-0014](#adr-0014-whatsapp-voice-note-contact-as-the-main-channel-web-app-as-keyless-demo) | WhatsApp voice-note contact as the main channel; web app as keyless demo | Superseded in part by ADR-0016 and ADR-0018 | 2026-11-29 |
 | [ADR-0015](#adr-0015-no-family-number-on-the-whatsapp-channel-ask-the-user-to-forward-the-reply) | No family number on the WhatsApp channel; ask the user to forward the reply | Accepted | 2026-11-29 |
+| [ADR-0016](#adr-0016-english-replies-and-language-routing-on-whatsapp) | English replies and language routing on WhatsApp | Accepted | 2026-12-12 |
+| [ADR-0017](#adr-0017-digital-arrest-pattern-rule) | Digital-arrest pattern rule | Accepted | 2026-12-12 |
+| [ADR-0018](#adr-0018-spoken-reply-for-voice-notes-only) | Spoken reply for voice notes only | Accepted | 2026-12-12 |
+| [ADR-0019](#adr-0019-speech-to-text-model-is-a-setting) | Speech-to-text model is a setting | Accepted | 2026-12-12 |
+| [ADR-0020](#adr-0020-hosting-the-whatsapp-webhook-on-render) | Hosting the WhatsApp webhook on Render | Accepted | 2026-12-12 |
+| [ADR-0021](#adr-0021-specific-advice-per-ask) | Specific advice per ask | Accepted | 2026-12-12 |
+| [ADR-0022](#adr-0022-a-caller-asking-for-an-otp-is-danger) | A caller asking for an OTP is Danger | Accepted | 2026-12-12 |
+| [ADR-0023](#adr-0023-real-bank-sms-are-not-recognised) | Real bank SMS are not recognised | Accepted | 2026-12-12 |
+| [ADR-0024](#adr-0024-a-message-that-only-warns-about-otps-is-not-an-otp-request) | A message that only warns about OTPs is not an OTP request | Accepted | 2026-12-12 |
 
 ## ADR-0001: Web app, not a WhatsApp bot
 
@@ -246,7 +255,7 @@ Two more npm dependencies and extra font downloads on first load (the browser fe
 ## ADR-0014: WhatsApp voice-note contact as the main channel; web app as keyless demo
 
 Date: 2026-11-29
-Status: Accepted
+Status: Superseded in part by ADR-0016 (reply language) and ADR-0018 (when audio is sent)
 
 ### Context
 ADR-0001 chose a web page over a WhatsApp bot. Since then the project owner weighed how the app is really used. Older users already live in WhatsApp: they send voice notes and forward messages every day. Typing a web address in the heat of the moment, with a scammer still on the line, is unrealistic. Some of ADR-0001's objections also turned out smaller for this build: Meta's WhatsApp Cloud API gives a free test number with up to 5 recipients, needs no business approval in test mode, and our checker is a rules-based, single-purpose bot rather than a general-purpose AI assistant. Two of ADR-0001's reasons still hold: the build must run with `docker compose up` and no keys at all, and WhatsApp needs keys; and per-message pricing for a production number is unresolved.
@@ -284,3 +293,160 @@ Storing a family number per sender (breaks the "we store nothing" promise and ne
 
 ### Consequences
 Nothing reaches the family unless the person forwards the reply, which WhatsApp makes one tap. The server keeps no per-person data, so there is nothing to protect, export or delete.
+
+## ADR-0016: English replies and language routing on WhatsApp
+
+Date: 2026-12-12
+Status: Accepted
+
+### Context
+ADR-0014 answered every WhatsApp message in Tamil. Some people retell the call in English, and a few write or speak in another Indian language. The scam rules already read Tamil script, Tanglish and English, so only the reply language was the problem. Sarvam's speech-to-text can detect the spoken language and say how sure it is.
+
+### Decision
+This decision supersedes ADR-0014 in part: the verdict reply is in Tamil or English. `backend/app/reply_language.py` picks the language and has no dependencies beyond the standard library.
+- **Voice notes** are transcribed with language detection. English needs a detection probability of at least 0.7. Another language detected at 0.7 or more counts as unsupported. Anything less sure, or with no language or probability, gets Tamil.
+- **Typed text** is routed by script and word lists: Tamil script gives Tamil; another Indian script gives unsupported; Latin text with a romanised-Tamil word or ending gives Tamil; Latin text with an English function word ("the", "my", "called", "asked") gives English; anything else gives Tamil.
+- **Unsupported languages** get one short reply in Tamil and English saying we understand Tamil and English for now. No verdict is given, because the rules only read Tamil, Tanglish and English.
+- The same `scam_rules.check` decides the verdict in both languages. English wording lives in `backend/app/texts_en.py`, and the same advice builder serves both languages, so both replies have the same lines.
+
+### Alternatives considered
+Tamil only (ADR-0014; rejected: an English speaker gets a reply they may not read). Asking the person to choose a language (rejected: an extra step at the worst moment). A language-identification library (rejected: a new dependency, when the speech provider already returns the language and short text needs only script and word checks).
+
+### Consequences
+When unsure, the bot falls back to Tamil, the language of the main audience. A Latin-script message with one English function word and no known Tanglish word gets English, so the Tanglish word list decides the edge cases and is tested. Each WhatsApp log line adds the reply language, the detected language code and its probability; it still holds no message content. Adding a language means a new texts module, a routing change and its tests.
+
+## ADR-0017: Digital-arrest pattern rule
+
+Date: 2026-12-12
+Status: Accepted
+
+### Context
+A "digital arrest" call tells a police, CBI or customs story and orders the person to stay on the call and tell no one, often long before any money is asked for. Our level logic needed an ask plus a story for Danger, so these calls scored Suspicious: on the held-out set, 0 of 3 digital-arrest items were Danger. Marking more single phrases as Danger on their own was tried first and dropped, because those phrases also appear in harmless messages.
+
+### Decision
+The project owner chose a level rule: an authority story plus "stay on the call" or secrecy pressure is Danger, even with no money or OTP ask. The authority check uses its own narrow list of whole words (police, CBI, customs, arrest, warrant, narcotics and similar, plus Tamil-script forms), not the police cue, whose substring stems also match "customer", "policy" and parcel talk. "Secret" counts only as a whole word, so "secretary" does not. Before the change we wrote a 10-item development set (`backend/eval/dev_digital_arrest.json`, 5 scams and 5 harmless look-alikes), and a test checks that its scams are Danger and its harmless items are not.
+
+### Alternatives considered
+More solo-Danger phrases (rejected: false Danger on harmless text). Leaving these calls at Suspicious (rejected: the most damaging scam would get the weaker warning). Waiting for a money ask (rejected: by then the person may already be isolated on the call).
+
+### Consequences
+Held-out digital-arrest items went from 0 of 3 to 3 of 3 Danger. Held-out totals: scams flagged stayed at 33 of 36 (Danger rose from 22 to 25), and harmless items flagged stayed at 8 of 18. On the development set, 5 of 5 scams are Danger and 0 of 5 harmless items are. Caveat: we studied why the 3 held-out items failed, so they are no longer fully held out; the development set, written before the change, is the cleaner check. The police cue now matches its Latin stems as whole words, so "LIC policy premium" no longer reads as police. A genuine official who asks for secrecy on a call will also get Danger, which we accept (ADR-0004).
+
+## ADR-0018: Spoken reply for voice notes only
+
+Date: 2026-12-12
+Status: Accepted
+
+### Context
+ADR-0010's 2026-11-30 update turned the spoken reply off by default, because Sarvam text-to-speech then took 30-60 seconds. On 2026-12-12 we measured it again: 3.6-4.5 seconds, median 3.7 seconds, for a 300-character Tamil verdict. A person who sends a voice note may find listening easier than reading; a person who typed a message can read.
+
+### Decision
+This decision supersedes ADR-0014 in part: audio is not sent after every verdict. `SPOKEN_REPLY` stays an environment switch, off in code, and the project owner turns it on for the hosted bot. With it on, WhatsApp sends a spoken reply only when the person sent a voice note, after the text verdict and the family card. Typed and forwarded messages never get audio. An English reply is spoken with the English voice code (`en-IN`). `inline_tts`, the ADR-0010 switch for audio inside `/api/check`, stays off and is deliberately not read from the environment.
+
+### Alternatives considered
+Audio for every message (rejected: typed messages do not need it and each reply costs money). Keeping audio off (rejected: speech is now fast enough, and listening helps the people who speak to the bot). Audio before text (rejected: the text verdict must never wait on synthesis).
+
+### Consequences
+A voice note gets its audio a few seconds after the text. Each spoken reply raises our estimated cost of a voice check from about ₹0.35 to about ₹1.5. If synthesis fails or times out, the person still has the text verdict and nothing more is sent. The web app's `/api/speak` follows the same switch.
+
+## ADR-0019: Speech-to-text model is a setting
+
+Date: 2026-12-12
+Status: Accepted
+
+### Context
+The speech-to-text model is `saarika:v2.5`, verified against the live API on 2026-11-30. Sarvam has since marked it deprecated. It still works today.
+
+### Decision
+The model name stays a setting (`SARVAM_STT_MODEL`, default `saarika:v2.5`), not a code constant. Sarvam's Saaras v4 was tested on 2026-12-12 and works, so the switch is one environment variable with no code change. We keep the current default until it stops working or the replacement has been measured as carefully.
+
+### Alternatives considered
+Switching the default now (rejected for now: our accuracy and latency figures were measured with the current model). Hard-coding the model (rejected: a retirement would need a code change and a redeploy).
+
+### Consequences
+If Sarvam retires the model before the setting is changed, voice notes fail with the "could not handle that voice note" reply while typed messages keep working. After a switch, the WhatsApp language detection (ADR-0016) and the speech accuracy should be checked again.
+
+## ADR-0020: Hosting the WhatsApp webhook on Render
+
+Date: 2026-12-12
+Status: Accepted
+
+### Context
+Meta must reach the webhook over the internet. Until now that meant a laptop running a quick tunnel, whose address changes on every restart, so the Meta callback had to be registered again each time and the bot was down whenever the laptop was off. The details of the hosted service are in [the deployment guide](DEPLOYMENT.md).
+
+### Decision
+The webhook runs on a free Render Web Service with the Docker runtime, built from the repository's `Dockerfile` and deployed automatically on every push to `main`. `PUBLIC_HOST_SUFFIXES` is set to `onrender.com`, so the public-host guard answers 404 to every path except the exact webhook path: the web app and its API stay off the internet. `PORT` is `8000`, matching the Dockerfile. An external monitor requests the webhook every 5 minutes to keep the instance awake. The laptop with a `cloudflared` quick tunnel remains the fallback.
+
+### Alternatives considered
+The laptop tunnel only (rejected: the bot is down when the laptop is, and the callback changes on every restart). A paid always-on instance (not needed for the current number of users; the free plan costs nothing).
+
+### Consequences
+The bot has a stable address. The free plan spins down after 15 minutes without traffic, and the first request after that takes about a minute; it also caps instance hours and memory, Render may restart it at any time, and Render says it is not for production. The guard is the only thing hiding the web app on Render: if `PUBLIC_HOST_SUFFIXES` is missing, the web app is served publicly, so every deploy is checked. A push to `main` goes live, so `main` must stay releasable. Render runs the code that handles messages, in memory only; nothing is stored (ADR-0006 still holds).
+
+## ADR-0021: Specific advice per ask
+
+Date: 2026-12-12
+Status: Accepted
+
+### Context
+Every risky verdict gave the same three-part advice (do not send money, do not tell the OTP, do not install an app). In phone testing it felt generic, and a message that only sent a link got advice about money.
+
+### Decision
+The advice names what the message asked for. Each ask rule has one advice line (`ADVICE_BY_RULE`); a verdict shows at most two, in cue order, then a line warning about the scammer's usual next step, unless money was already asked for. A Danger or Suspicious verdict with no specific ask, such as a story alone, gets the general advice. Not sure keeps its own line. Every verdict still ends with the family and 1930 lines. One function, `advice_lines`, builds the lines for both Tamil and English.
+
+### Alternatives considered
+Keeping the general advice (rejected: it reads as boilerplate and can be wrong for the ask). One line per matched sign of every kind (rejected: replies too long for a phone screen).
+
+### Consequences
+Replies are more specific and still short. A new ask rule needs a Tamil and an English advice line; a test checks both modules have the same keys.
+
+## ADR-0022: A caller asking for an OTP is Danger
+
+Date: 2026-12-12
+Status: Accepted
+
+### Context
+"Someone called and asked me to share my OTP" scored Suspicious, because an OTP ask with no story or pressure word did not reach Danger. A stranger on the phone asking for an OTP is a scam in practice.
+
+### Decision
+An OTP ask together with a word saying someone contacted the person ("called", "rang", "phoned", "caller", Tanglish "call panni", Tamil "அழைத்") is Danger. Calls the person made ("I called the bank", "naan call panni kettaen") do not count.
+
+### Alternatives considered
+Making every OTP mention Danger (rejected: "your OTP is 1234" delivery messages and warnings would all become Danger). Leaving it at Suspicious (rejected: too weak for the most common bank-impersonation script).
+
+### Consequences
+The rule depends on the OTP ask being a real ask, not a warning; ADR-0024 covers that. A forwarded SMS asking for an OTP with no call word stays at the level the other rules give.
+
+## ADR-0023: Real bank SMS are not recognised
+
+Date: 2026-12-12
+Status: Accepted
+
+### Context
+In phone testing, real bank messages (a debit alert, an OTP delivery SMS) scored Danger. We tried a rule that recognised bank notifications and lowered them to Not sure. Two versions were dropped, because each also lowered fake bank alerts.
+
+### Decision
+No rule lowers a verdict because a message looks like a bank notification. A rule that lowers a verdict needs a reliable positive signal, and the only reliable proof that an SMS came from a bank is its sender ID (such as AX-HDFCBK), which is lost when the text is copied or forwarded into WhatsApp. We over-warn instead.
+
+### Alternatives considered
+Recognising bank wording (rejected: scammers copy the same wording, so fakes would be reassured). Asking the person for the sender ID (possible later; it adds a step).
+
+### Consequences
+A real bank SMS can get Danger or Suspicious, and the person is asked to double-check with family. That costs a phone call; reassuring a fake could cost savings. Reading the sender ID stays a possible future step.
+
+## ADR-0024: A message that only warns about OTPs is not an OTP request
+
+Date: 2026-12-12
+Status: Accepted
+
+### Context
+Banks and family members often write "never share your OTP with anyone". The OTP cue matched these warnings as an OTP ask, and combined with a bank or urgency word they scored Danger. The warning check that existed covered only part of the level logic, and in Tanglish a later "don't tell anyone" verb ("yaarukum sollaadheenga") could cancel an earlier real ask ("OTP sollunga").
+
+### Decision
+When the OTP cue matches but the message only warns (a negated request such as "do not share", "never tell", "solla vendam", "சொல்லாதீர்கள்") and has no unnegated request or ask verb, the OTP ask is removed before any level rule runs. So the check applies to every rule, including ADR-0022. A Tanglish negated verb negates only itself, so an earlier positive ask still counts.
+
+### Alternatives considered
+Removing the OTP cue's Danger combinations (rejected: real OTP asks with a bank story would drop to Suspicious). Checking warnings only inside the caller rule (rejected: the same warnings caused Danger through the other combinations).
+
+### Consequences
+On the held-out set, harmless items scored Danger fell from 2 to 0, and no scam changed level. A message that warns and also asks ("never share your OTP... but tell me the code now") still counts as an ask.
