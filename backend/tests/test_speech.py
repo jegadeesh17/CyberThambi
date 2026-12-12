@@ -320,3 +320,34 @@ def test_transcribe_detect_maps_transport_error() -> None:
 def test_disabled_speech_transcribe_detect_raises_speech_disabled() -> None:
     with pytest.raises(speech.SpeechDisabled):
         asyncio.run(speech.DisabledSpeech().transcribe_detect(b"abc", "audio/webm"))
+
+
+def test_sarvam_synthesizer_sends_the_requested_language_code() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["json"] = json.loads(request.read().decode("utf-8"))
+        return httpx.Response(200, json={"audios": [base64.b64encode(b"mp3").decode("ascii")]})
+
+    async def run() -> bytes:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            synthesizer = speech.SarvamSynthesizer(
+                "test-key", "bulbul:v3", "kavitha", client, output_codec="mp3"
+            )
+            return await synthesizer.synthesize("Be careful.", "en-IN")
+
+    assert asyncio.run(run()) == b"mp3"
+    assert captured["json"] == {
+        "text": "Be careful.",
+        "target_language_code": "en-IN",
+        "speaker": "kavitha",
+        "model": "bulbul:v3",
+        "output_audio_codec": "mp3",
+    }
+
+
+def test_disabled_speech_synthesize_accepts_a_language_code_and_still_rejects() -> None:
+    with pytest.raises(speech.SpeechDisabled):
+        asyncio.run(speech.DisabledSpeech().synthesize("text", "en-IN"))
+    with pytest.raises(speech.SpeechDisabled):
+        asyncio.run(speech.DisabledSpeech().synthesize("text"))

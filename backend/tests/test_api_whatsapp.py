@@ -126,19 +126,16 @@ def test_whatsapp_post_valid_signature_schedules_handling_and_deduplicates(
     first = client.post("/api/whatsapp/webhook", content=body, headers=headers)
     assert first.status_code == 200
     assert first.json() == {"status": "ok"}
-    assert [name for name, _ in wa.calls] == [
-        "send_text",
-        "send_text",
-        "upload_media",
-        "send_audio",
-    ]
+    # A typed message gets the verdict and the family card only, never audio.
+    assert [name for name, _ in wa.calls] == ["send_text", "send_text"]
+    assert synth.calls == []
     assert texts_ta.WA_LEVEL_LABELS["danger"] in str(wa.calls[0][1][1])
 
     # Duplicate delivery with the same message_id must be skipped.
     second = client.post("/api/whatsapp/webhook", content=body, headers=headers)
     assert second.status_code == 200
     assert second.json() == {"status": "ok"}
-    assert len(wa.calls) == 4
+    assert len(wa.calls) == 2
 
 
 def _typed_payload(message_id: str, msg_type: str, body: dict[str, object]) -> bytes:

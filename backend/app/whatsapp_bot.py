@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from app import reply_language, scam_rules, texts_en, texts_ta
 from app.config import Settings
-from app.speech import SpeechDisabled, SpeechError, Synthesizer, Transcriber
+from app.speech import TAMIL_LANGUAGE_CODE, SpeechDisabled, SpeechError, Synthesizer, Transcriber
 from app.whatsapp_client import WhatsAppClient, WhatsAppError
 
 logger = logging.getLogger("cyber_thambi")
@@ -241,6 +241,31 @@ def format_reply(
     return reply
 
 
+_MAX_SPOKEN_SIGNS = 3
+_MAX_SPOKEN_CHARS = 400
+
+
+def build_spoken_en(verdict: scam_rules.Verdict) -> str:
+    """Build the short English text read aloud: headline, up to 3 signs, first advice line.
+
+    Drops signs one at a time if the text would reach 400 characters, and cuts the
+    result to fit as a last resort.
+    """
+    headline = texts_en.HEADLINES[verdict.level]
+    first_advice = texts_en.ADVICE[verdict.level][0]
+    signs = _signs_for(verdict, "en")[:_MAX_SPOKEN_SIGNS]
+    for count in range(len(signs), -1, -1):
+        parts = [headline]
+        if count > 0:
+            joined = texts_en.SPOKEN_SIGNS_SEP.join(signs[:count])
+            parts.append(f"{texts_en.SPOKEN_SIGNS_PREFIX}{joined}{texts_en.SPOKEN_SIGNS_SUFFIX}")
+        parts.append(first_advice)
+        candidate = texts_en.SPOKEN_PART_SEP.join(parts)
+        if len(candidate) < _MAX_SPOKEN_CHARS:
+            return candidate
+    return texts_en.SPOKEN_PART_SEP.join((headline, first_advice))[: _MAX_SPOKEN_CHARS - 1]
+
+
 _MAX_CARD_SIGNS = 2
 
 
@@ -258,6 +283,15 @@ def format_family_card(verdict: scam_rules.Verdict, lang: VerdictLang = "ta") ->
 
 # A language code like "ta-IN"; anything else is logged as "none".
 _LOGGABLE_LANG_CODE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?")
+
+
+_REASON_CODE = re.compile(r"[a-z0-9_]{1,40}")
+
+
+def _reason_code(exc: Exception) -> str:
+    """Return a speech error's fixed reason code (like tts_http_500), or "tts_error"."""
+    message = str(exc)
+    return message if _REASON_CODE.fullmatch(message) else "tts_error"
 
 
 def _log_whatsapp(
@@ -395,17 +429,24 @@ async def handle_incoming(
                 await wa.send_text(msg.from_number, format_family_card(verdict, lang))
             except WhatsAppError as exc:
                 logger.error("whatsapp_family_card_send_error class=%s", type(exc).__name__)
-        if not settings.spoken_reply:
+        # A spoken reply goes only to people who sent a voice note, after the text and card.
+        if not settings.spoken_reply or msg.kind != "audio":
             return
 
+        if lang == "en":
+            spoken_text, spoken_code = build_spoken_en(verdict), "en-IN"
+        else:
+            spoken_text, spoken_code = verdict.spoken_ta, TAMIL_LANGUAGE_CODE
         tts_start = time.monotonic()
         try:
             mp3_bytes = await asyncio.wait_for(
-                synthesizer.synthesize(verdict.spoken_ta),
+                synthesizer.synthesize(spoken_text, spoken_code),
                 timeout=settings.tts_timeout_s,
             )
-        except (SpeechDisabled, SpeechError, TimeoutError):
+        except (SpeechDisabled, SpeechError, TimeoutError) as exc:
             tts_ms = int((time.monotonic() - tts_start) * 1000)
+            reason = "tts_timeout" if isinstance(exc, TimeoutError) else _reason_code(exc)
+            logger.warning("whatsapp_tts_failed reason=%s", reason)
             return
         tts_ms = int((time.monotonic() - tts_start) * 1000)
 

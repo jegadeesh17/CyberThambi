@@ -45,6 +45,12 @@ ADVICE: dict[str, tuple[str, ...]] = {
     "not_sure": (NOT_SURE_LINE, CALL_FAMILY_LINE, CALL_1930_LINE),
 }
 
+# Joining pieces for the spoken verdict, mirroring texts_ta.SPOKEN_*.
+SPOKEN_SIGNS_PREFIX = "Warning signs: "
+SPOKEN_SIGNS_SEP = ", "
+SPOKEN_PART_SEP = " "
+SPOKEN_SIGNS_SUFFIX = "."
+
 WA_LEVEL_LABELS: dict[str, str] = {
     "danger": "Danger",
     "suspicious": "Suspicious",

@@ -152,7 +152,7 @@ def test_handle_incoming_voice_note_order_transcribe_then_text_then_audio() -> N
     assert wa.calls[4][1] == ("919876543210", "wa-mp3-id")
 
 
-def test_handle_incoming_text_message_sends_verdict_and_audio() -> None:
+def test_handle_incoming_typed_message_gets_text_and_card_but_no_audio() -> None:
     settings = Settings(sarvam_api_key="live-key", spoken_reply=True)
     transcriber = FakeTranscriber("unused")
     synthesizer = FakeSynthesizer(b"ID3mp3")
@@ -166,12 +166,8 @@ def test_handle_incoming_text_message_sends_verdict_and_audio() -> None:
 
     asyncio.run(whatsapp_bot.handle_incoming(msg, settings, transcriber, synthesizer, wa))
 
-    assert [name for name, _ in wa.calls] == [
-        "send_text",
-        "send_text",
-        "upload_media",
-        "send_audio",
-    ]
+    assert [name for name, _ in wa.calls] == ["send_text", "send_text"]
+    assert synthesizer.calls == []
     assert texts_ta.WA_LEVEL_LABELS["danger"] in str(wa.calls[0][1][1])
 
 
@@ -875,13 +871,14 @@ def test_family_card_send_failure_logs_only_a_reason_code_and_audio_still_follow
     caplog.set_level(logging.DEBUG)
     settings = Settings(sarvam_api_key="live-key", spoken_reply=True)
     wa = _CardFailsClient()
-    msg = whatsapp_bot.Incoming("wamid.t", "919876500112", "text", text=_DANGER_TEXT)
+    msg = whatsapp_bot.Incoming("wamid.t", "919876500112", "audio", media_id="m1", mime="audio/ogg")
     asyncio.run(
         whatsapp_bot.handle_incoming(
-            msg, settings, FakeTranscriber("unused"), FakeSynthesizer(b"ID3mp3"), wa
+            msg, settings, FakeTranscriber(_DANGER_TEXT), FakeSynthesizer(b"ID3mp3"), wa
         )
     )
     assert [name for name, _ in wa.calls] == [
+        "download_media",
         "send_text",
         "send_text",
         "upload_media",
@@ -896,8 +893,9 @@ def test_family_card_send_failure_logs_only_a_reason_code_and_audio_still_follow
 
 
 def test_family_card_comes_after_the_verdict_and_before_the_audio() -> None:
-    wa, _ = _run_text(_DANGER_TEXT, spoken_reply=True)
+    wa, _ = _run_detected(_DANGER_TEXT, "ta-IN", 0.9, spoken_reply=True)
     assert [name for name, _ in wa.calls] == [
+        "download_media",
         "send_text",
         "send_text",
         "upload_media",
@@ -1107,3 +1105,132 @@ def test_voice_disabled_still_takes_the_voice_down_path_and_typed_text_routes_by
     text = whatsapp_bot.Incoming("w2", "919876543210", "text", text=_ENGLISH_SCAM)
     asyncio.run(whatsapp_bot.handle_incoming(text, Settings(), disabled, disabled, wa_en))
     assert texts_en.WA_HEARD_PREFIX in str(wa_en.calls[0][1][1])
+
+
+# --- Spoken reply: voice notes only, in the reply language ---
+
+
+def _kinds(wa: FakeWhatsAppClient) -> list[str]:
+    return [name for name, _ in wa.calls]
+
+
+def test_tamil_voice_note_gets_text_card_then_tamil_audio() -> None:
+    wa, synth = _run_detected(_DANGER_TEXT, "ta-IN", 0.9, spoken_reply=True)
+    assert _kinds(wa) == ["download_media", "send_text", "send_text", "upload_media", "send_audio"]
+    assert synth.calls == [scam_rules.check(_DANGER_TEXT).spoken_ta]
+    assert synth.language_codes == ["ta-IN"]
+
+
+def test_english_voice_note_gets_english_audio_requested_with_en_in() -> None:
+    wa, synth = _run_detected(_ENGLISH_SCAM, "en-IN", 0.996, spoken_reply=True)
+    verdict = scam_rules.check(_ENGLISH_SCAM)
+    assert _kinds(wa) == ["download_media", "send_text", "send_text", "upload_media", "send_audio"]
+    assert synth.language_codes == ["en-IN"]
+    assert synth.calls == [whatsapp_bot.build_spoken_en(verdict)]
+    assert not _has_tamil(synth.calls[0])
+
+
+def test_voice_note_with_spoken_reply_off_gets_no_audio() -> None:
+    wa, synth = _run_detected(_DANGER_TEXT, "ta-IN", 0.9, spoken_reply=False)
+    assert _kinds(wa) == ["download_media", "send_text", "send_text"]
+    assert synth.calls == []
+
+
+def test_typed_english_and_tamil_messages_never_call_the_synthesizer() -> None:
+    for text in (_ENGLISH_SCAM, _DANGER_TEXT):
+        wa, synth = _run_text(text, spoken_reply=True)
+        assert "upload_media" not in _kinds(wa)
+        assert synth.calls == []
+
+
+@pytest.mark.parametrize(
+    "failure", [SpeechError("tts_http_500"), SpeechError("tts_transport_error")]
+)
+def test_tts_failure_on_a_voice_note_keeps_text_and_card_and_logs_a_reason_code(
+    failure: SpeechError, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    settings = Settings(sarvam_api_key="live-key", spoken_reply=True)
+    wa = FakeWhatsAppClient(download_result=(b"ogg", "audio/ogg"))
+    transcriber = FakeTranscriber("", detected=Transcript(_DANGER_TEXT, "ta-IN", 0.9))
+    msg = whatsapp_bot.Incoming("wamid.f", "919876500113", "audio", media_id="m1", mime="audio/ogg")
+    asyncio.run(
+        whatsapp_bot.handle_incoming(msg, settings, transcriber, FakeSynthesizer(failure), wa)
+    )
+    assert _kinds(wa) == ["download_media", "send_text", "send_text"]
+    logs = "\n".join(r.getMessage() for r in caplog.records)
+    assert f"whatsapp_tts_failed reason={failure}" in logs
+    assert _DANGER_TEXT not in logs
+    assert "919876500113" not in logs
+
+
+def test_tts_timeout_on_a_voice_note_keeps_text_and_logs_timeout(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    settings = Settings(sarvam_api_key="live-key", spoken_reply=True, tts_timeout_s=0.05)
+    wa = FakeWhatsAppClient(download_result=(b"ogg", "audio/ogg"))
+    transcriber = FakeTranscriber("", detected=Transcript(_DANGER_TEXT, "ta-IN", 0.9))
+    msg = whatsapp_bot.Incoming("wamid.g", "919876543210", "audio", media_id="m1", mime="audio/ogg")
+    asyncio.run(
+        whatsapp_bot.handle_incoming(
+            msg, settings, transcriber, FakeSynthesizer(b"mp3", delay_s=0.3), wa
+        )
+    )
+    assert _kinds(wa) == ["download_media", "send_text", "send_text"]
+    assert "whatsapp_tts_failed reason=tts_timeout" in "\n".join(
+        r.getMessage() for r in caplog.records
+    )
+
+
+def test_tts_failure_reason_with_unexpected_text_is_logged_as_a_generic_code(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    leak = "Private words 12345"
+    settings = Settings(sarvam_api_key="live-key", spoken_reply=True)
+    wa = FakeWhatsAppClient(download_result=(b"ogg", "audio/ogg"))
+    transcriber = FakeTranscriber("", detected=Transcript(_DANGER_TEXT, "ta-IN", 0.9))
+    msg = whatsapp_bot.Incoming("wamid.h", "919876543210", "audio", media_id="m1", mime="audio/ogg")
+    asyncio.run(
+        whatsapp_bot.handle_incoming(
+            msg, settings, transcriber, FakeSynthesizer(SpeechError(leak)), wa
+        )
+    )
+    logs = "\n".join(r.getMessage() for r in caplog.records)
+    assert "whatsapp_tts_failed reason=tts_error" in logs
+    assert leak not in logs
+
+
+@pytest.mark.parametrize("text", [_ENGLISH_SCAM, "Digital arrest CBI call, share OTP now"])
+def test_build_spoken_en_is_short_english_with_headline_signs_and_first_advice(
+    text: str,
+) -> None:
+    verdict = scam_rules.check(text)
+    spoken = whatsapp_bot.build_spoken_en(verdict)
+    assert len(spoken) < 400
+    assert spoken.startswith(texts_en.HEADLINES[verdict.level])
+    assert texts_en.ADVICE[verdict.level][0] in spoken
+    signs = [texts_en.SIGNS[r] for r in verdict.rule_ids if r in texts_en.SIGNS]
+    for sign in signs[:3]:
+        assert texts_en.SIGNS[verdict.rule_ids[signs.index(sign)]] in spoken
+    for sign in signs[3:]:
+        assert sign not in spoken
+    assert not _has_tamil(spoken)
+
+
+def test_build_spoken_en_without_signs_is_headline_and_first_advice() -> None:
+    verdict = scam_rules.check("my son called about dinner")
+    spoken = whatsapp_bot.build_spoken_en(verdict)
+    assert spoken == f"{texts_en.HEADLINES[verdict.level]} {texts_en.ADVICE[verdict.level][0]}"
+
+
+def test_build_spoken_en_stays_under_400_characters_even_with_long_signs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    verdict = scam_rules.check(_ENGLISH_SCAM)
+    long_signs = {rid: "x" * 150 for rid in texts_en.SIGNS}
+    monkeypatch.setattr(texts_en, "SIGNS", long_signs)
+    spoken = whatsapp_bot.build_spoken_en(verdict)
+    assert len(spoken) < 400
+    assert spoken.startswith(texts_en.HEADLINES[verdict.level])

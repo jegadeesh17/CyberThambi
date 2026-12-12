@@ -53,7 +53,7 @@ class Transcriber(Protocol):
 class Synthesizer(Protocol):
     """Text-to-speech boundary returning audio bytes (WAV expected)."""
 
-    async def synthesize(self, text_ta: str) -> bytes: ...
+    async def synthesize(self, text: str, language_code: str = TAMIL_LANGUAGE_CODE) -> bytes: ...
 
 
 class SpeechError(Exception):
@@ -143,10 +143,10 @@ class SarvamSynthesizer:
         self._client = client
         self._output_codec = output_codec
 
-    async def synthesize(self, text_ta: str) -> bytes:
+    async def synthesize(self, text: str, language_code: str = TAMIL_LANGUAGE_CODE) -> bytes:
         request_json: dict[str, str] = {
-            "text": text_ta,
-            "target_language_code": TAMIL_LANGUAGE_CODE,
+            "text": text,
+            "target_language_code": language_code,
             "speaker": self._speaker,
             "model": self._model,
         }
@@ -194,7 +194,7 @@ class DisabledSpeech:
     async def transcribe_detect(self, audio: bytes, mime: str) -> Transcript:
         raise SpeechDisabled("speech_disabled")
 
-    async def synthesize(self, text_ta: str) -> bytes:
+    async def synthesize(self, text: str, language_code: str = TAMIL_LANGUAGE_CODE) -> bytes:
         raise SpeechDisabled("speech_disabled")
 
 

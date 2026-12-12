@@ -40,9 +40,11 @@ class FakeSynthesizer:
         self.result = result
         self.delay_s = delay_s
         self.calls: list[str] = []
+        self.language_codes: list[str] = []
 
-    async def synthesize(self, text_ta: str) -> bytes:
-        self.calls.append(text_ta)
+    async def synthesize(self, text: str, language_code: str = "ta-IN") -> bytes:
+        self.calls.append(text)
+        self.language_codes.append(language_code)
         if self.delay_s > 0:
             await asyncio.sleep(self.delay_s)
         if isinstance(self.result, BaseException):
