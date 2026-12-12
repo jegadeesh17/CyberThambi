@@ -443,10 +443,10 @@ Status: Accepted
 Banks and family members often write "never share your OTP with anyone". The OTP cue matched these warnings as an OTP ask, and combined with a bank or urgency word they scored Danger. The warning check that existed covered only part of the level logic, and in Tanglish a later "don't tell anyone" verb ("yaarukum sollaadheenga") could cancel an earlier real ask ("OTP sollunga").
 
 ### Decision
-When the OTP cue matches but the message only warns (a negated request such as "do not share", "never tell", "solla vendam", "சொல்லாதீர்கள்") and has no unnegated request or ask verb, the OTP ask is removed before any level rule runs. So the check applies to every rule, including ADR-0022. A Tanglish negated verb negates only itself, so an earlier positive ask still counts.
+When the OTP cue matches but the message only warns (a negated request such as "do not share", "never tell", "solla vendam", "சொல்லாதீர்கள்") and has no unnegated request or ask verb, and the message names no caller (no call word, as in a forwarded bank SMS), the OTP ask is removed before any level rule runs. A message that names a caller keeps the OTP ask, because a scammer's own "don't tell anyone" line reads like a warning; the caller rule (ADR-0022) still does not fire on warning-only wording. A Tanglish negated verb negates only itself, so an earlier positive ask still counts.
 
 ### Alternatives considered
-Removing the OTP cue's Danger combinations (rejected: real OTP asks with a bank story would drop to Suspicious). Checking warnings only inside the caller rule (rejected: the same warnings caused Danger through the other combinations).
+Removing the OTP cue's Danger combinations (rejected: real OTP asks with a bank story would drop to Suspicious). Checking warnings only inside the caller rule (rejected: the same warnings caused Danger through the other combinations). Removing the OTP ask from every warning-only message, including caller reports (rejected: "caller said don't tell anyone, I need the OTP now" and similar real reports fell from Danger to Suspicious).
 
 ### Consequences
-On the held-out set, harmless items scored Danger fell from 2 to 0, and no scam changed level. A message that warns and also asks ("never share your OTP... but tell me the code now") still counts as an ask.
+On the held-out set, harmless items scored Danger fell from 2 to 0, and no scam changed level. A message that warns and also asks ("never share your OTP... but tell me the code now") still counts as an ask, and so does any warning-style message that names a caller.
