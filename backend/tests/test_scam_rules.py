@@ -869,3 +869,57 @@ def test_the_caller_rule_does_not_fire_on_a_warning_or_my_own_call(text: str) ->
 )
 def test_the_caller_rule_still_fires_on_an_incoming_call_asking_for_otp(text: str) -> None:
     assert scam_rules.check(text).level == "danger"
+
+
+# --- A bank OTP message or warning is not a request for an OTP -------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "SBI: 482910 is your OTP for login. Do not share it with anyone.",
+        "Dear customer, never share your OTP or PIN. SBI will never ask for it.",
+        "Your OTP is 4431. Do not share it with anyone. -HDFC Bank",
+    ],
+)
+def test_a_bank_otp_message_that_only_warns_is_not_danger(text: str) -> None:
+    verdict = scam_rules.check(text)
+    assert verdict.level != "danger"
+    assert "ASK_OTP" not in verdict.rule_ids
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Someone called and asked me to share my OTP",
+        "Your OTP is 1234. Share it with our officer now to stop the block",
+        "நான் SBI வங்கி அதிகாரி பேசுறேன். உங்கள் கணக்கு முடக்கப்படும், உடனே OTP சொல்லுங்க",
+        "SBI officer pesuren, ungal account block aaga pogudhu, udane OTP sollunga",
+    ],
+)
+def test_an_otp_ask_is_still_danger_beside_the_bank_warning_rule(text: str) -> None:
+    verdict = scam_rules.check(text)
+    assert verdict.level == "danger"
+    assert "ASK_OTP" in verdict.rule_ids
+
+
+@pytest.mark.parametrize(
+    ("text", "level"),
+    [
+        ("naan bank officer, OTP sollunga, yarkittayum sollatheenga", "danger"),
+        ("bank la irundhu pesuren, OTP sollunga, yaarukum sollatheenga", "danger"),
+        ("OTP-ai sollunga, veetla yarkittayum sollaadheenga", "suspicious"),
+        ("Bank will never ask for OTP, but to stop the block please share your OTP now", "danger"),
+        ("Do not share your OTP with anyone else. Only tell me the OTP, I am from SBI", "danger"),
+        ("Never share OTP. SBI customer care: give the OTP to verify KYC today", "danger"),
+        ("Share the OTP, do not tell your family", "danger"),
+        ("Tell me the OTP and dont disconnect the call", "danger"),
+    ],
+)
+def test_an_otp_ask_with_a_secrecy_warning_keeps_its_ask_rule_and_level(
+    text: str, level: str
+) -> None:
+    # The ask is not cancelled by a "do not tell anyone" or "never ask" clause in the same text.
+    verdict = scam_rules.check(text)
+    assert verdict.level == level
+    assert "ASK_OTP" in verdict.rule_ids

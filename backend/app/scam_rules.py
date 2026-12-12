@@ -1158,6 +1158,11 @@ def _request_flags(tokens: list[str]) -> tuple[bool, bool]:
             warned = True
             continue
         ahead = tokens[index + 1 : index + 1 + _NEGATION_LOOKAHEAD]
+        # A negated verb of its own ("sollunga, yaarukum sollaadheenga") negates itself, not the
+        # request before it.
+        ahead = ahead[
+            : next((i for i, t in enumerate(ahead) if t.startswith(_WARNING_STARTS)), None)
+        ]
         if any(tok.endswith(_NEGATION_AFTER_REQUEST) for tok in ahead):
             warned = True
             continue
@@ -1200,6 +1205,17 @@ def _is_outgoing_call(tokens: list[str], index: int) -> bool:
     return any(tok in _FIRST_PERSON_ASKED for tok in ahead)
 
 
+def _is_negated_before(tokens: list[str], index: int) -> bool:
+    """True when the word at index follows a negation: "never ask", "do not ask"."""
+    back = index - 1
+    while back >= 0 and tokens[back] in _FILLERS_BEFORE_REQUEST:
+        back -= 1
+    return back >= 0 and (
+        tokens[back] in _NEGATION_BEFORE_REQUEST
+        or (tokens[back] == "t" and back >= 1 and tokens[back - 1] == "don")
+    )
+
+
 def _is_otp_warning_only(tokens: list[str]) -> bool:
     """True when the OTP is only named in a "do not tell anyone" warning, with no ask."""
     asked, warned = _request_flags(tokens)
@@ -1208,7 +1224,11 @@ def _is_otp_warning_only(tokens: list[str]) -> bool:
         or any(tok.startswith(_WARNING_STARTS) for tok in tokens)
         or _has_any_phrase(tokens, _WARNING_PHRASES)
     )
-    return warned and not asked and not any(tok.startswith(_ASK_VERB_STARTS) for tok in tokens)
+    ask_verb = any(
+        tok.startswith(_ASK_VERB_STARTS) and not _is_negated_before(tokens, index)
+        for index, tok in enumerate(tokens)
+    )
+    return warned and not asked and not ask_verb
 
 
 def _has_call_word(tokens: list[str]) -> bool:
@@ -1311,17 +1331,22 @@ def check(text: str) -> Verdict:
     compact = "".join(" " if t.startswith(_LINKEDIN_TAMIL) else t for t in raw)
     link_word = _has_link_word(tokens)
 
-    matched_ids: list[str] = []
-    matched_groups: set[Group] = set()
-    for cue in CUES:
-        if _cue_matches(cue, tokens, compact) or (cue.rule_id == "ASK_LINK" and link_word):
-            matched_ids.append(cue.rule_id)
-            matched_groups.add(cue.group)
+    matched_cues = [
+        cue
+        for cue in CUES
+        if _cue_matches(cue, tokens, compact) or (cue.rule_id == "ASK_LINK" and link_word)
+    ]
+    # A message that only warns about OTPs ("never share your OTP") does not ask for one.
+    warning_only = any(cue.rule_id == "ASK_OTP" for cue in matched_cues) and _is_otp_warning_only(
+        tokens
+    )
+    if warning_only:
+        matched_cues = [cue for cue in matched_cues if cue.rule_id != "ASK_OTP"]
+    matched_ids = [cue.rule_id for cue in matched_cues]
+    matched_groups: set[Group] = {cue.group for cue in matched_cues}
 
     ids = set(matched_ids)
-    caller_asks_otp = (
-        "ASK_OTP" in ids and _has_call_word(tokens) and not _is_otp_warning_only(tokens)
-    )
+    caller_asks_otp = "ASK_OTP" in ids and _has_call_word(tokens)
     level = _pick_level(
         ids, matched_groups, _digital_arrest_pattern(ids, tokens, compact), caller_asks_otp
     )
