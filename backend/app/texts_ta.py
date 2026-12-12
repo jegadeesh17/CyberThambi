@@ -67,6 +67,16 @@ WA_ADVICE_TITLE = "செய்ய வேண்டியவை:"
 WA_CALL_1930_LINE = "உதவிக்கு 1930 (சைபர் கிரைம் உதவி எண்) எண்ணுக்கு அழைக்கவும்."
 WA_REPORT_LINE = "புகார் அளிக்க: https://cybercrime.gov.in"
 WA_FORWARD_LINE = "இந்தச் செய்தியை உடனே உங்கள் மகன் அல்லது மகளுக்கு ஃபார்வர்ட் (Forward) செய்யுங்கள்."
+# Second message after a danger verdict, written for the person's son or daughter to read.
+# It names at most two warning signs and never repeats what the person said.
+WA_FAMILY_CARD_TEMPLATE = (
+    "⚠️ சைபர் தம்பி: எனக்கு மோசடி போலத் தெரியும் ஒரு அழைப்பு வந்தது. "
+    "அறிகுறிகள்: {signs}. தயவுசெய்து இப்போதே எனக்கு அழையுங்கள்."
+)
+WA_FAMILY_CARD_NO_SIGNS = (
+    "⚠️ சைபர் தம்பி: எனக்கு மோசடி போலத் தெரியும் ஒரு அழைப்பு வந்தது. தயவுசெய்து இப்போதே எனக்கு அழையுங்கள்."
+)
+WA_FAMILY_CARD_SIGNS_JOINER = " மற்றும் "
 WA_PRIVACY_LINE = "நாங்கள் உங்கள் குரலையோ வார்த்தைகளையோ சேமித்து வைப்பதில்லை."
 WA_MORE_DETAIL = "தயவுசெய்து இன்னும் சிறிது விவரம் சொல்லுங்கள்: யார் தொடர்பு கொண்டார்கள், என்ன கேட்டார்கள்?"
 WA_CANT_HEAR = (

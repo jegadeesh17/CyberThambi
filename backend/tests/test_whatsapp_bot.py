@@ -140,6 +140,7 @@ def test_handle_incoming_voice_note_order_transcribe_then_text_then_audio() -> N
     assert [name for name, _ in wa.calls] == [
         "download_media",
         "send_text",
+        "send_text",
         "upload_media",
         "send_audio",
     ]
@@ -147,8 +148,8 @@ def test_handle_incoming_voice_note_order_transcribe_then_text_then_audio() -> N
     sent_to, sent_body = wa.calls[1][1]
     assert sent_to == "919876543210"
     assert texts_ta.WA_LEVEL_LABELS["danger"] in str(sent_body)
-    assert wa.calls[2][1] == (b"ID3mp3", "audio/mpeg")
-    assert wa.calls[3][1] == ("919876543210", "wa-mp3-id")
+    assert wa.calls[3][1] == (b"ID3mp3", "audio/mpeg")
+    assert wa.calls[4][1] == ("919876543210", "wa-mp3-id")
 
 
 def test_handle_incoming_text_message_sends_verdict_and_audio() -> None:
@@ -165,7 +166,12 @@ def test_handle_incoming_text_message_sends_verdict_and_audio() -> None:
 
     asyncio.run(whatsapp_bot.handle_incoming(msg, settings, transcriber, synthesizer, wa))
 
-    assert [name for name, _ in wa.calls] == ["send_text", "upload_media", "send_audio"]
+    assert [name for name, _ in wa.calls] == [
+        "send_text",
+        "send_text",
+        "upload_media",
+        "send_audio",
+    ]
     assert texts_ta.WA_LEVEL_LABELS["danger"] in str(wa.calls[0][1][1])
 
 
@@ -219,7 +225,7 @@ def test_handle_incoming_tts_failure_sends_text_only() -> None:
             wa,
         )
     )
-    assert [name for name, _ in wa.calls] == ["send_text"]
+    assert [name for name, _ in wa.calls] == ["send_text", "send_text"]
 
 
 def test_handle_incoming_disabled_speech_audio_and_text_paths() -> None:
@@ -239,7 +245,7 @@ def test_handle_incoming_disabled_speech_audio_and_text_paths() -> None:
     wa_text = FakeWhatsAppClient()
     text_msg = whatsapp_bot.Incoming("w2", "919876543210", "text", text="Bank KYC OTP urgent")
     asyncio.run(whatsapp_bot.handle_incoming(text_msg, settings, disabled, disabled, wa_text))
-    assert [name for name, _ in wa_text.calls] == ["send_text"]
+    assert [name for name, _ in wa_text.calls] == ["send_text", "send_text"]
     assert texts_ta.WA_LEVEL_LABELS["danger"] in str(wa_text.calls[0][1][1])
 
 
@@ -440,7 +446,7 @@ def test_handle_incoming_spoken_reply_off_sends_text_only() -> None:
 
     asyncio.run(whatsapp_bot.handle_incoming(voice_msg, settings, transcriber, synthesizer, wa))
 
-    assert [name for name, _ in wa.calls] == ["download_media", "send_text"]
+    assert [name for name, _ in wa.calls] == ["download_media", "send_text", "send_text"]
     assert transcriber.calls == [(b"ogg-bytes", "audio/ogg; codecs=opus")]
     assert texts_ta.WA_LEVEL_LABELS["danger"] in str(wa.calls[1][1][1])
     assert synthesizer.calls == []
@@ -453,7 +459,7 @@ def test_handle_incoming_spoken_reply_off_sends_text_only() -> None:
         text="Digital arrest CBI call",
     )
     asyncio.run(whatsapp_bot.handle_incoming(text_msg, settings, transcriber, synthesizer, wa_text))
-    assert [name for name, _ in wa_text.calls] == ["send_text"]
+    assert [name for name, _ in wa_text.calls] == ["send_text", "send_text"]
     assert synthesizer.calls == []
 
 
@@ -505,7 +511,7 @@ def test_message_without_call_context_gets_off_topic_prompt_only(off_topic: str)
 
 def test_greeting_followed_by_scam_description_keeps_the_normal_verdict() -> None:
     wa, _ = _run_text("hi, bank la irunthu call pannanga OTP kettanga", spoken_reply=False)
-    assert [name for name, _ in wa.calls] == ["send_text"]
+    assert [name for name, _ in wa.calls] == ["send_text", "send_text"]
     body = str(wa.calls[0][1][1])
     assert body not in (texts_ta.WA_WELCOME, texts_ta.WA_OFF_TOPIC)
     assert texts_ta.WA_HEARD_PREFIX in body
@@ -678,3 +684,134 @@ def test_heard_fix_hint_has_no_safe_word_and_is_tamil() -> None:
     folded = texts_ta.WA_HEARD_FIX_HINT.casefold()
     for word in FORBIDDEN_SAFE_WORDS:
         assert word not in folded
+
+
+_DANGER_TEXT = "Digital arrest CBI call, share OTP now"
+_SUSPICIOUS_TEXT = "I paid the electricity bill"
+
+
+def test_danger_verdict_sends_the_verdict_then_the_family_card() -> None:
+    verdict = scam_rules.check(_DANGER_TEXT)
+    assert verdict.level == "danger"
+    wa, _ = _run_text(_DANGER_TEXT, spoken_reply=False)
+    assert [name for name, _ in wa.calls] == ["send_text", "send_text"]
+    assert texts_ta.WA_LEVEL_LABELS["danger"] in str(wa.calls[0][1][1])
+    assert wa.calls[1][1] == ("919876543210", whatsapp_bot.format_family_card(verdict))
+
+
+def test_suspicious_and_not_sure_verdicts_send_no_family_card() -> None:
+    assert scam_rules.check(_SUSPICIOUS_TEXT).level == "suspicious"
+    wa_suspicious, _ = _run_text(_SUSPICIOUS_TEXT, spoken_reply=False)
+    assert [name for name, _ in wa_suspicious.calls] == ["send_text"]
+
+    assert scam_rules.check("my son called about dinner").level == "not_sure"
+    wa_not_sure, _ = _run_text("my son called about dinner", spoken_reply=False)
+    assert [name for name, _ in wa_not_sure.calls] == ["send_text"]
+
+
+def test_greeting_and_off_topic_stay_a_single_message() -> None:
+    for text in ("hi", "LUNCHTALK_HOTWEATHER_XYZ"):
+        wa, _ = _run_text(text, spoken_reply=True)
+        assert [name for name, _ in wa.calls] == ["send_text"]
+
+
+def test_family_card_never_contains_what_was_heard() -> None:
+    secret = "SECRETHEARDMARKER4455"
+    heard = f"{secret} Digital arrest CBI call, share OTP now"
+    wa, _ = _run_text(heard, spoken_reply=False)
+    assert [name for name, _ in wa.calls] == ["send_text", "send_text"]
+    assert secret in str(wa.calls[0][1][1])
+    card = str(wa.calls[1][1][1])
+    assert secret not in card
+    assert "Digital arrest" not in card
+    assert texts_ta.WA_HEARD_PREFIX not in card
+
+
+def test_family_card_names_at_most_two_signs_joined_naturally() -> None:
+    verdict = scam_rules.check(_DANGER_TEXT)
+    assert len(verdict.signs) > 2
+    card = whatsapp_bot.format_family_card(verdict)
+    assert verdict.signs[0] in card
+    assert verdict.signs[1] in card
+    assert texts_ta.WA_FAMILY_CARD_SIGNS_JOINER in card
+    assert not any(sign in card for sign in verdict.signs[2:])
+    assert "{" not in card
+
+
+def test_family_card_with_one_sign_has_no_joiner() -> None:
+    verdict = scam_rules.Verdict(
+        level="danger",
+        headline_ta="h",
+        signs=("ஒரே அறிகுறி",),
+        advice_ta=("a",),
+        spoken_ta="s",
+        rule_ids=("ASK_OTP",),
+    )
+    card = whatsapp_bot.format_family_card(verdict)
+    assert "ஒரே அறிகுறி" in card
+    assert texts_ta.WA_FAMILY_CARD_SIGNS_JOINER not in card
+
+
+def test_family_card_without_signs_still_reads_correctly() -> None:
+    verdict = scam_rules.Verdict(
+        level="danger",
+        headline_ta="h",
+        signs=(),
+        advice_ta=("a",),
+        spoken_ta="s",
+        rule_ids=(),
+    )
+    card = whatsapp_bot.format_family_card(verdict)
+    assert card == texts_ta.WA_FAMILY_CARD_NO_SIGNS
+    assert "{" not in card
+    assert "()" not in card
+
+
+def test_family_card_text_has_no_safe_word_and_is_tamil() -> None:
+    for text in (texts_ta.WA_FAMILY_CARD_TEMPLATE, texts_ta.WA_FAMILY_CARD_NO_SIGNS):
+        assert any("஀" <= ch <= "௿" for ch in text)
+        folded = text.casefold()
+        for word in FORBIDDEN_SAFE_WORDS:
+            assert word not in folded
+
+
+def test_family_card_send_failure_logs_only_a_reason_code_and_audio_still_follows(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class _CardFailsClient(FakeWhatsAppClient):
+        async def send_text(self, to: str, body: str) -> None:
+            await super().send_text(to, body)
+            if len([c for c in self.calls if c[0] == "send_text"]) == 2:
+                raise WhatsAppError("wa_send_text_http_500")
+
+    caplog.set_level(logging.DEBUG)
+    settings = Settings(sarvam_api_key="live-key", spoken_reply=True)
+    wa = _CardFailsClient()
+    msg = whatsapp_bot.Incoming("wamid.t", "919876500112", "text", text=_DANGER_TEXT)
+    asyncio.run(
+        whatsapp_bot.handle_incoming(
+            msg, settings, FakeTranscriber("unused"), FakeSynthesizer(b"ID3mp3"), wa
+        )
+    )
+    assert [name for name, _ in wa.calls] == [
+        "send_text",
+        "send_text",
+        "upload_media",
+        "send_audio",
+    ]
+    card = whatsapp_bot.format_family_card(scam_rules.check(_DANGER_TEXT))
+    logs = "\n".join(r.getMessage() for r in caplog.records)
+    assert "whatsapp_family_card_send_error class=WhatsAppError" in logs
+    assert card not in logs
+    assert "919876500112" not in logs
+    assert _DANGER_TEXT not in logs
+
+
+def test_family_card_comes_after_the_verdict_and_before_the_audio() -> None:
+    wa, _ = _run_text(_DANGER_TEXT, spoken_reply=True)
+    assert [name for name, _ in wa.calls] == [
+        "send_text",
+        "send_text",
+        "upload_media",
+        "send_audio",
+    ]

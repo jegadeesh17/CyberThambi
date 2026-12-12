@@ -4,10 +4,10 @@ import logging
 
 import httpx
 import pytest
-from app import main, scam_rules, whatsapp_client
+from app import main, scam_rules, whatsapp_bot, whatsapp_client
 from app.config import Settings, get_settings
 from app.speech import get_synthesizer, get_transcriber
-from fakes import FakeSynthesizer, FakeTranscriber
+from fakes import FakeSynthesizer, FakeTranscriber, FakeWhatsAppClient
 from fastapi.testclient import TestClient
 
 
@@ -107,3 +107,30 @@ def test_privacy_logs_whatsapp_client_never_logs_media_id_recipient_or_body(
     for item in (media_id, signed_part, recipient, body_text, "wa-token"):
         assert item not in all_logs
     assert not [r for r in caplog.records if r.name in {"httpx", "httpcore"} and r.levelno < 30]
+
+
+def test_privacy_logs_family_card_flow_never_logs_card_text_number_or_heard_text(
+    client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    recipient = "919876500777"
+    heard_secret = "SECRET_CARD_FLOW_HEARD_7788 Digital arrest CBI call, share OTP now"
+    caplog.set_level(logging.DEBUG)
+    wa = FakeWhatsAppClient()
+    msg = whatsapp_bot.Incoming("wamid.card", recipient, "text", text=heard_secret)
+    asyncio.run(
+        whatsapp_bot.handle_incoming(
+            msg,
+            Settings(sarvam_api_key="live-key"),
+            FakeTranscriber(""),
+            FakeSynthesizer(b"ID3SECRET"),
+            wa,
+        )
+    )
+
+    sent = [body for name, (_, body) in wa.calls if name == "send_text"]
+    assert len(sent) == 2
+    all_logs = "\n".join(record.getMessage() for record in caplog.records)
+    assert "channel=whatsapp" in all_logs
+    for item in (recipient, "SECRET_CARD_FLOW_HEARD_7788", *sent):
+        assert str(item) not in all_logs

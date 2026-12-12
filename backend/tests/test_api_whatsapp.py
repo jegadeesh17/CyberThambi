@@ -126,14 +126,19 @@ def test_whatsapp_post_valid_signature_schedules_handling_and_deduplicates(
     first = client.post("/api/whatsapp/webhook", content=body, headers=headers)
     assert first.status_code == 200
     assert first.json() == {"status": "ok"}
-    assert [name for name, _ in wa.calls] == ["send_text", "upload_media", "send_audio"]
+    assert [name for name, _ in wa.calls] == [
+        "send_text",
+        "send_text",
+        "upload_media",
+        "send_audio",
+    ]
     assert texts_ta.WA_LEVEL_LABELS["danger"] in str(wa.calls[0][1][1])
 
     # Duplicate delivery with the same message_id must be skipped.
     second = client.post("/api/whatsapp/webhook", content=body, headers=headers)
     assert second.status_code == 200
     assert second.json() == {"status": "ok"}
-    assert len(wa.calls) == 3
+    assert len(wa.calls) == 4
 
 
 def test_whatsapp_post_bad_or_missing_signature_returns_403_with_no_calls(

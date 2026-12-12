@@ -220,6 +220,22 @@ def format_reply(
     return reply
 
 
+_MAX_CARD_SIGNS = 2
+
+
+def format_family_card(verdict: scam_rules.Verdict) -> str:
+    """Build the short Tamil card a person can forward to their son or daughter.
+
+    It names at most two warning signs from the verdict and never includes what was heard.
+    """
+    signs = [sign for sign in verdict.signs[:_MAX_CARD_SIGNS] if sign.strip()]
+    if not signs:
+        return texts_ta.WA_FAMILY_CARD_NO_SIGNS
+    return texts_ta.WA_FAMILY_CARD_TEMPLATE.format(
+        signs=texts_ta.WA_FAMILY_CARD_SIGNS_JOINER.join(signs)
+    )
+
+
 def _log_whatsapp(
     *,
     kind: IncomingKind,
@@ -317,6 +333,11 @@ async def handle_incoming(
             from_voice=msg.kind == "audio",
         )
         await wa.send_text(msg.from_number, reply_text)
+        if verdict.level == "danger":
+            try:
+                await wa.send_text(msg.from_number, format_family_card(verdict))
+            except WhatsAppError as exc:
+                logger.error("whatsapp_family_card_send_error class=%s", type(exc).__name__)
         if not settings.spoken_reply:
             return
 
