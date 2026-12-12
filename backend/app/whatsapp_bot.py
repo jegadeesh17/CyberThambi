@@ -17,6 +17,9 @@ IncomingKind = Literal["audio", "text", "other"]
 
 _MAX_HEARD_EXCERPT_CHARS = 300
 
+# Paying the electricity bill is an everyday payment, so the urgent steps need another warning sign.
+_ROUTINE_PAYMENT_PRETEXTS = frozenset({"PRETEXT_EB"})
+
 
 @dataclass(frozen=True)
 class Incoming:
@@ -170,22 +173,28 @@ def format_reply(
     """Format a verdict into a Tamil WhatsApp text message within max_chars.
 
     For a voice note (from_voice), a line telling the person how to fix a mis-heard
-    transcript follows the "What I heard" line.
+    transcript follows the "What I heard" line. When the message says money was already
+    sent and the verdict is danger or suspicious, urgent steps follow the headline.
     """
     icon = texts_ta.WA_LEVEL_ICONS[verdict.level]
     label = texts_ta.WA_LEVEL_LABELS[verdict.level]
     plain_heard = heard.translate(_WHATSAPP_FORMAT_STRIP)
     heard_excerpt = " ".join(plain_heard.strip().split())[:_MAX_HEARD_EXCERPT_CHARS]
+    already_paid = scam_rules.payment_made(heard) and (
+        verdict.level == "danger"
+        or (
+            verdict.level == "suspicious" and not set(verdict.rule_ids) <= _ROUTINE_PAYMENT_PRETEXTS
+        )
+    )
 
     def build(excerpt: str) -> str:
         heard_line = f"{texts_ta.WA_HEARD_PREFIX} {excerpt}".strip()
         if from_voice:
             heard_line = f"{heard_line}\n{texts_ta.WA_HEARD_FIX_HINT}"
-        sections: list[str] = [
-            f"{icon} *{label}*",
-            verdict.headline_ta,
-            heard_line,
-        ]
+        sections: list[str] = [f"{icon} *{label}*", verdict.headline_ta]
+        if already_paid:
+            sections.append(texts_ta.WA_ALREADY_PAID)
+        sections.append(heard_line)
         if notice == "more_detail":
             sections.append(texts_ta.WA_MORE_DETAIL)
         if verdict.signs:

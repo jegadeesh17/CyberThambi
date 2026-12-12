@@ -803,6 +803,48 @@ GREETING_STEMS: tuple[str, ...] = (
 
 _MAX_GREETING_WORDS = 3
 
+# Words that say the person has already sent or paid money, in Tamil script, Tanglish and English.
+# Every stem is stored pre-normalised. Stems in _PAID_WHOLE_WORDS must equal a whole word, so
+# "paid" does not fire on "unpaid" or "prepaid". The other stems match inside the compact text,
+# which joins the words, so "sent money" is stored as "sentmoney" and "gpay pannitten" as
+# "gpaypannit".
+PAID_STEMS: tuple[str, ...] = (
+    # English
+    "paid",
+    "transferred",
+    "transfered",
+    "sentmoney",
+    "sentthemoney",
+    "sentrupees",
+    "sentrs",
+    # Tanglish: sent, paid, put in
+    "anuppiten",
+    "anuppitten",
+    "anupiten",
+    "anupitten",
+    "anuppinen",
+    "anupinen",
+    "kattiten",
+    "kattitten",
+    "pottuten",
+    "pottutten",
+    "potuten",
+    # gpay, phonepe or upi, then "pannitten" (did it)
+    "gpaypannit",
+    "phonepepannit",
+    "upipannit",
+    # Tamil script: sent, paid, put in
+    "அனுப்பிட்டேன்",
+    "அனுப்பினேன்",
+    "அனுப்பிவிட்டேன்",
+    "கட்டிட்டேன்",
+    "கட்டிவிட்டேன்",
+    "போட்டுட்டேன்",
+    "போட்டுவிட்டேன்",
+)
+
+_PAID_WHOLE_WORDS = frozenset({"paid", "transferred", "transfered"})
+
 
 def _token_matches_stem(stem: str, tok: str) -> bool:
     if len(stem) <= _SHORT_STEM_MAX_LEN:
@@ -831,6 +873,19 @@ def is_greeting(text: str) -> bool:
     if not tokens:
         return False
     return all(any(_token_matches_stem(stem, tok) for stem in GREETING_STEMS) for tok in tokens)
+
+
+def payment_made(text: str) -> bool:
+    """Return True when text says the person has already sent or paid money."""
+    tokens = normalise_tokens(text)
+    compact = "".join(tokens)
+    for stem in PAID_STEMS:
+        if stem in _PAID_WHOLE_WORDS:
+            if stem in tokens:
+                return True
+        elif stem in compact:
+            return True
+    return False
 
 
 def normalise_tokens(text: str) -> list[str]:
@@ -876,9 +931,7 @@ def _pick_level(matched_ids: set[str], matched_groups: set[Group]) -> Level:
         return "not_sure"
     if matched_ids & _HIGH_RISK_SOLO_RULES:
         return "danger"
-    if "ASK" in matched_groups and (
-        "PRETEXT" in matched_groups or "PRESSURE" in matched_groups
-    ):
+    if "ASK" in matched_groups and ("PRETEXT" in matched_groups or "PRESSURE" in matched_groups):
         return "danger"
     return "suspicious"
 

@@ -112,9 +112,7 @@ def test_format_reply_all_levels_contain_no_safe_words_and_fit_limit(sample_text
 
 def test_format_reply_strips_whatsapp_formatting_from_heard_excerpt() -> None:
     verdict = scam_rules.check("Digital arrest warrant CBI")
-    reply = whatsapp_bot.format_reply(
-        verdict, "*pay now* _urgent_ ~old~ `code` OTP", None
-    )
+    reply = whatsapp_bot.format_reply(verdict, "*pay now* _urgent_ ~old~ `code` OTP", None)
     heard_line = next(
         line for line in reply.splitlines() if line.startswith(texts_ta.WA_HEARD_PREFIX)
     )
@@ -575,6 +573,104 @@ def test_voice_reply_with_very_long_transcript_stays_under_cap_and_keeps_hint() 
     assert len(reply) < 3999
     assert texts_ta.WA_HEARD_FIX_HINT in reply
     assert texts_ta.WA_PRIVACY_LINE in reply
+
+
+def test_paid_scam_text_gets_urgent_steps_right_after_the_headline() -> None:
+    text = "OTP sonnen, 20000 anuppiten"
+    verdict = scam_rules.check(text)
+    assert verdict.level in ("danger", "suspicious")
+    wa, _ = _run_text(text, spoken_reply=False)
+    body = str(wa.calls[0][1][1])
+    assert texts_ta.WA_ALREADY_PAID in body
+    assert body.startswith(
+        f"{texts_ta.WA_LEVEL_ICONS[verdict.level]} *{texts_ta.WA_LEVEL_LABELS[verdict.level]}*"
+    )
+    assert body.split("\n\n")[1] == verdict.headline_ta
+    assert body.split("\n\n")[2].startswith(texts_ta.WA_ALREADY_PAID.split("\n")[0])
+    assert body.count(texts_ta.WA_ALREADY_PAID) == 1
+
+
+def test_paid_but_not_sure_text_gets_no_urgent_steps() -> None:
+    assert scam_rules.payment_made("my son called, I paid the school fees")
+    wa, _ = _run_text("my son called, I paid the school fees", spoken_reply=False)
+    body = str(wa.calls[0][1][1])
+    assert body.startswith(
+        f"{texts_ta.WA_LEVEL_ICONS['not_sure']} *{texts_ta.WA_LEVEL_LABELS['not_sure']}*"
+    )
+    assert texts_ta.WA_ALREADY_PAID not in body
+
+
+@pytest.mark.parametrize("text", ["I paid the electricity bill", "naan current bill kattiten"])
+def test_routine_electricity_bill_payment_gets_no_urgent_steps(text: str) -> None:
+    verdict = scam_rules.check(text)
+    assert verdict.level == "suspicious"
+    assert set(verdict.rule_ids) == {"PRETEXT_EB"}
+    assert scam_rules.payment_made(text)
+    assert texts_ta.WA_ALREADY_PAID not in whatsapp_bot.format_reply(verdict, text, None)
+    wa, _ = _run_text(text, spoken_reply=False)
+    assert texts_ta.WA_ALREADY_PAID not in str(wa.calls[0][1][1])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "EB office la irunthu call pannanga, tonight power cut nu sonnanga, udane 500 anuppiten",
+        "police nu call pannanga, case irukku nu sonnanga, 10000 anuppiten",
+    ],
+)
+def test_suspicious_payment_with_a_non_routine_warning_sign_gets_urgent_steps(text: str) -> None:
+    verdict = scam_rules.check(text)
+    assert verdict.level == "suspicious"
+    wa, _ = _run_text(text, spoken_reply=False)
+    assert texts_ta.WA_ALREADY_PAID in str(wa.calls[0][1][1])
+
+
+def test_scam_text_without_payment_words_gets_no_urgent_steps() -> None:
+    wa, _ = _run_text("Digital arrest CBI call, share OTP now", spoken_reply=False)
+    body = str(wa.calls[0][1][1])
+    assert body.startswith(texts_ta.WA_LEVEL_ICONS["danger"])
+    assert texts_ta.WA_ALREADY_PAID not in body
+
+
+def test_format_reply_urgent_steps_need_a_risky_level() -> None:
+    danger = scam_rules.check("Digital arrest warrant CBI")
+    not_sure = scam_rules.check("my son called about dinner")
+    assert danger.level == "danger"
+    assert not_sure.level == "not_sure"
+    assert texts_ta.WA_ALREADY_PAID in whatsapp_bot.format_reply(danger, "I paid 5000", None)
+    assert texts_ta.WA_ALREADY_PAID not in whatsapp_bot.format_reply(danger, "digital arrest", None)
+    assert texts_ta.WA_ALREADY_PAID not in whatsapp_bot.format_reply(not_sure, "I paid 5000", None)
+
+
+def test_voice_note_with_payment_and_scam_cue_has_hint_and_urgent_steps_under_cap() -> None:
+    body = _run_voice("Digital arrest CBI call, OTP sonnen, 20000 anuppiten")
+    assert texts_ta.WA_ALREADY_PAID in body
+    assert texts_ta.WA_HEARD_FIX_HINT in body
+    assert len(body) < Settings(sarvam_api_key="live-key").whatsapp_reply_max_chars
+
+
+def test_urgent_steps_survive_a_very_long_transcript_under_the_cap() -> None:
+    verdict = scam_rules.check("Digital arrest warrant CBI")
+    heard = "digital arrest OTP anuppiten " * 400
+    reply = whatsapp_bot.format_reply(
+        verdict, heard, "more_detail", max_chars=3999, from_voice=True
+    )
+    assert len(reply) < 3999
+    assert texts_ta.WA_ALREADY_PAID in reply
+    assert texts_ta.WA_HEARD_FIX_HINT in reply
+    assert texts_ta.WA_PRIVACY_LINE in reply
+
+
+def test_already_paid_text_is_tamil_and_names_only_1930_and_the_portal() -> None:
+    text = texts_ta.WA_ALREADY_PAID
+    assert any("஀" <= ch <= "௿" for ch in text)
+    assert "1930" in text
+    assert "cybercrime.gov.in" in text
+    numbers = {tok for tok in "".join(c if c.isdigit() else " " for c in text).split()}
+    assert numbers <= {"1", "2", "3", "1930"}
+    folded = text.casefold()
+    for word in FORBIDDEN_SAFE_WORDS:
+        assert word not in folded
 
 
 def test_heard_fix_hint_has_no_safe_word_and_is_tamil() -> None:

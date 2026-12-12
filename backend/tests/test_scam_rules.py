@@ -55,8 +55,7 @@ def test_mumbai_police_video_call_scores_danger() -> None:
 
 def test_police_visit_asking_for_aadhaar_copy_is_not_danger() -> None:
     verdict = scam_rules.check(
-        "பாஸ்போர்ட்டுக்கு போலீஸ் வெரிஃபிகேஷன்னு கான்ஸ்டபிள் வீட்டுக்கு வந்தார். "
-        "ஆதார் காப்பி காட்டினோம்."
+        "பாஸ்போர்ட்டுக்கு போலீஸ் வெரிஃபிகேஷன்னு கான்ஸ்டபிள் வீட்டுக்கு வந்தார். ஆதார் காப்பி காட்டினோம்."
     )
     assert verdict.level == "suspicious"
     assert "ASK_ID_DETAILS" not in verdict.rule_ids
@@ -317,3 +316,52 @@ def test_greeting_and_context_text_keep_their_check_verdicts() -> None:
     assert scam_rules.check("hi").level == "not_sure"
     assert scam_rules.check("my son called about dinner").level == "not_sure"
     assert scam_rules.check("hi, bank la irunthu call pannanga OTP kettanga").level != "not_sure"
+
+
+def test_payment_made_true_for_paid_phrases_in_three_scripts() -> None:
+    for phrase in (
+        "OTP sonnen, 20000 anuppiten",
+        "20000 anuppitten sir",
+        "I paid the electricity bill",
+        "I have already paid them",
+        "Transferred 5000 to the account",
+        "I sent money to him",
+        "sent the money yesterday",
+        "gpay pannitten",
+        "PhonePe panniten",
+        "upi pannitten",
+        "பணம் அனுப்பிட்டேன்",
+        "நேற்று பணம் அனுப்பினேன்",
+        "கட்டிட்டேன்",
+        "போட்டுட்டேன் சார்",
+    ):
+        assert scam_rules.payment_made(phrase), phrase
+
+
+def test_payment_made_false_for_scam_descriptions_without_payment_words() -> None:
+    for phrase in (
+        "",
+        "   ",
+        "Bank KYC blocked share OTP now",
+        "digital arrest CBI call send money now",
+        "please pay the fine",
+        "unpaid bill, prepaid card",
+        "gpay number kettanga",
+        "வங்கியிலிருந்து போன் செய்து OTP கேட்டார்கள்",
+    ):
+        assert not scam_rules.payment_made(phrase), phrase
+
+
+def test_paid_stems_are_unique_and_pre_normalised() -> None:
+    assert len(set(scam_rules.PAID_STEMS)) == len(scam_rules.PAID_STEMS)
+    for stem in scam_rules.PAID_STEMS:
+        assert stem == scam_rules.normalise_stem(stem), stem
+
+
+def test_payment_made_does_not_change_the_verdict() -> None:
+    text = "OTP sonnen, 20000 anuppiten"
+    before = scam_rules.check(text)
+    scam_rules.payment_made(text)
+    assert scam_rules.check(text) == before
+    assert before.level != "not_sure"
+    assert scam_rules.check("I paid the school fees").level == "not_sure"
