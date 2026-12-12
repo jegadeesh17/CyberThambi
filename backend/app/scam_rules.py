@@ -683,9 +683,9 @@ _HIGH_RISK_SOLO_RULES = frozenset({"PRETEXT_DIGITAL_ARREST", "ASK_REMOTE_APP"})
 # because Tamil suffixes attach to the word ("சிபிஐ-ல", "போலீஸ்கிட்ட").
 _AUTHORITY_WORDS = frozenset(
     {
-        "police", "polees", "polis", "cbi", "ncb", "ed", "customs", "arrest", "arrested",
+        "police", "polees", "polis", "cbi", "ncb", "customs", "arrest", "arrested",
         "warrant", "narcotics", "cybercrime", "cybercell", "moneylaundering", "digitalarrest",
-        "mumbaipolice",
+        "mumbaipolice", "enforcementdirectorate",
     }
 )  # fmt: skip
 _AUTHORITY_TAMIL_STEMS = (

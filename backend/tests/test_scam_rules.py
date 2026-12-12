@@ -86,6 +86,23 @@ def test_everyday_police_and_court_talk_is_not_danger() -> None:
         assert scam_rules.check(sample).level != "danger", sample
 
 
+def test_education_degree_ed_with_secrecy_or_hold_wording_is_not_danger() -> None:
+    for sample in (
+        "M.Ed admission confidential list released",
+        "B.Ed exam hall ticket, keep your roll number secret",
+        "Your B.Ed certificate is ready, hold the line for verification",
+    ):
+        assert scam_rules.check(sample).level != "danger", sample
+
+
+def test_enforcement_directorate_with_stay_on_call_pressure_is_danger() -> None:
+    verdict = scam_rules.check(
+        "Enforcement Directorate officer said money laundering case, "
+        "stay on the call and tell no one"
+    )
+    assert verdict.level == "danger"
+
+
 def test_remote_app_alone_is_danger() -> None:
     verdict = scam_rules.check("Please open AnyDesk")
     assert verdict.level == "danger"
