@@ -1163,8 +1163,10 @@ def _build_spoken_ta(
 
 def check(text: str) -> Verdict:
     """Evaluate input text against deterministic scam cues and return a Verdict."""
-    tokens = [t for t in normalise_tokens(text) if not t.startswith(_LINKEDIN_TAMIL)]
-    compact = "".join(tokens)
+    raw = normalise_tokens(text)
+    tokens = [t for t in raw if not t.startswith(_LINKEDIN_TAMIL)]
+    # A LinkedIn token becomes a space so its neighbours do not join into one stem match.
+    compact = "".join(" " if t.startswith(_LINKEDIN_TAMIL) else t for t in raw)
     link_word = _has_link_word(tokens)
 
     matched_ids: list[str] = []

@@ -219,6 +219,11 @@ def test_linkedin_is_not_a_link_ask(text: str) -> None:
     assert "ASK_LINK" not in scam_rules.check(text).rule_ids
 
 
+@pytest.mark.parametrize("text", ["send லிங்க்டின் money", "paym லிங்க்டின் ent"])
+def test_linkedin_token_does_not_join_neighbours_into_ask_pay(text: str) -> None:
+    assert "ASK_PAY" not in scam_rules.check(text).rule_ids
+
+
 @pytest.mark.parametrize(
     "text",
     [
