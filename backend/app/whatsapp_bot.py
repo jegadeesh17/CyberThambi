@@ -245,10 +245,6 @@ def format_reply(
     return reply
 
 
-_MAX_SPOKEN_SIGNS = 3
-_MAX_SPOKEN_CHARS = 400
-
-
 def build_spoken_en(verdict: scam_rules.Verdict) -> str:
     """Build the short English text read aloud: headline, up to 3 signs, first advice line.
 
@@ -257,17 +253,9 @@ def build_spoken_en(verdict: scam_rules.Verdict) -> str:
     """
     headline = texts_en.HEADLINES[verdict.level]
     first_advice = scam_rules.advice_lines(verdict.level, verdict.rule_ids, texts_en)[0]
-    signs = _signs_for(verdict, "en")[:_MAX_SPOKEN_SIGNS]
-    for count in range(len(signs), -1, -1):
-        parts = [headline]
-        if count > 0:
-            joined = texts_en.SPOKEN_SIGNS_SEP.join(signs[:count])
-            parts.append(f"{texts_en.SPOKEN_SIGNS_PREFIX}{joined}{texts_en.SPOKEN_SIGNS_SUFFIX}")
-        parts.append(first_advice)
-        candidate = texts_en.SPOKEN_PART_SEP.join(parts)
-        if len(candidate) < _MAX_SPOKEN_CHARS:
-            return candidate
-    return texts_en.SPOKEN_PART_SEP.join((headline, first_advice))[: _MAX_SPOKEN_CHARS - 1]
+    return scam_rules.build_spoken_text(
+        headline, _signs_for(verdict, "en"), (first_advice,), texts_en
+    )
 
 
 _MAX_CARD_SIGNS = 2
