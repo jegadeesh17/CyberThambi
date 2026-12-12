@@ -165,18 +165,26 @@ def format_reply(
     heard: str,
     notice: str | None,
     max_chars: int = 4000,
+    from_voice: bool = False,
 ) -> str:
-    """Format a verdict into a Tamil WhatsApp text message within max_chars."""
+    """Format a verdict into a Tamil WhatsApp text message within max_chars.
+
+    For a voice note (from_voice), a line telling the person how to fix a mis-heard
+    transcript follows the "What I heard" line.
+    """
     icon = texts_ta.WA_LEVEL_ICONS[verdict.level]
     label = texts_ta.WA_LEVEL_LABELS[verdict.level]
     plain_heard = heard.translate(_WHATSAPP_FORMAT_STRIP)
     heard_excerpt = " ".join(plain_heard.strip().split())[:_MAX_HEARD_EXCERPT_CHARS]
 
     def build(excerpt: str) -> str:
+        heard_line = f"{texts_ta.WA_HEARD_PREFIX} {excerpt}".strip()
+        if from_voice:
+            heard_line = f"{heard_line}\n{texts_ta.WA_HEARD_FIX_HINT}"
         sections: list[str] = [
             f"{icon} *{label}*",
             verdict.headline_ta,
-            f"{texts_ta.WA_HEARD_PREFIX} {excerpt}".strip(),
+            heard_line,
         ]
         if notice == "more_detail":
             sections.append(texts_ta.WA_MORE_DETAIL)
@@ -297,6 +305,7 @@ async def handle_incoming(
             heard,
             notice,
             max_chars=settings.whatsapp_reply_max_chars,
+            from_voice=msg.kind == "audio",
         )
         await wa.send_text(msg.from_number, reply_text)
         if not settings.spoken_reply:

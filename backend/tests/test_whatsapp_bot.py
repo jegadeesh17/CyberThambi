@@ -532,3 +532,53 @@ def test_greeting_and_off_topic_log_a_notice_without_user_text(
     assert "notice=greeting" in logs[0]
     assert "notice=off_topic" in logs[1]
     assert all("LUNCHTALK" not in line and "hello" not in line for line in logs)
+
+
+def _run_voice(transcript: str) -> str:
+    settings = Settings(sarvam_api_key="live-key", spoken_reply=False)
+    wa = FakeWhatsAppClient(download_result=(b"ogg", "audio/ogg"))
+    msg = whatsapp_bot.Incoming("wamid.v", "919876543210", "audio", media_id="m1", mime="audio/ogg")
+    asyncio.run(
+        whatsapp_bot.handle_incoming(
+            msg, settings, FakeTranscriber(transcript), FakeSynthesizer(b"mp3"), wa
+        )
+    )
+    return str(wa.calls[1][1][1])
+
+
+def test_voice_reply_has_heard_fix_hint_directly_after_heard_line() -> None:
+    body = _run_voice("Bank KYC blocked share OTP now")
+    lines = body.splitlines()
+    heard_idx = next(i for i, line in enumerate(lines) if line.startswith(texts_ta.WA_HEARD_PREFIX))
+    assert lines[heard_idx + 1] == texts_ta.WA_HEARD_FIX_HINT
+    assert body.count(texts_ta.WA_HEARD_FIX_HINT) == 1
+
+
+def test_typed_and_forwarded_text_reply_has_no_heard_fix_hint() -> None:
+    wa, _ = _run_text("Bank KYC blocked share OTP now", spoken_reply=False)
+    assert texts_ta.WA_HEARD_FIX_HINT not in str(wa.calls[0][1][1])
+
+
+def test_format_reply_defaults_to_no_heard_fix_hint() -> None:
+    verdict = scam_rules.check("Digital arrest warrant CBI")
+    assert texts_ta.WA_HEARD_FIX_HINT not in whatsapp_bot.format_reply(verdict, "OTP", None)
+    assert texts_ta.WA_HEARD_FIX_HINT in whatsapp_bot.format_reply(
+        verdict, "OTP", None, from_voice=True
+    )
+
+
+def test_voice_reply_with_very_long_transcript_stays_under_cap_and_keeps_hint() -> None:
+    verdict = scam_rules.check("Digital arrest warrant CBI")
+    reply = whatsapp_bot.format_reply(
+        verdict, "digital arrest OTP " * 400, "more_detail", max_chars=3999, from_voice=True
+    )
+    assert len(reply) < 3999
+    assert texts_ta.WA_HEARD_FIX_HINT in reply
+    assert texts_ta.WA_PRIVACY_LINE in reply
+
+
+def test_heard_fix_hint_has_no_safe_word_and_is_tamil() -> None:
+    assert any("஀" <= ch <= "௿" for ch in texts_ta.WA_HEARD_FIX_HINT)
+    folded = texts_ta.WA_HEARD_FIX_HINT.casefold()
+    for word in FORBIDDEN_SAFE_WORDS:
+        assert word not in folded
