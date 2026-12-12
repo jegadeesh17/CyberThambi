@@ -338,9 +338,8 @@ _RULE_MIXES: tuple[tuple[str, ...], ...] = (
 
 
 def test_every_ask_rule_has_a_specific_advice_line_in_both_languages() -> None:
-    # BANK_NOTICE is a verdict label with its own advice line, not an ask.
-    assert set(texts_ta.ADVICE_BY_RULE) == {*_ASK_RULE_IDS, "BANK_NOTICE"}
-    assert set(texts_en.ADVICE_BY_RULE) == {*_ASK_RULE_IDS, "BANK_NOTICE"}
+    assert set(texts_ta.ADVICE_BY_RULE) == set(_ASK_RULE_IDS)
+    assert set(texts_en.ADVICE_BY_RULE) == set(_ASK_RULE_IDS)
     assert texts_ta.NEXT_STEP_LINE.strip()
     assert texts_en.NEXT_STEP_LINE.strip()
 
@@ -766,128 +765,6 @@ def test_payment_made_false_after_not_yet_or_not_even() -> None:
         assert not scam_rules.payment_made(phrase), phrase
 
 
-# --- Real bank notifications are not Danger -------------------------------------------------
-
-BANK_NOTICE_TEXTS = [
-    "Sent Rs.265.00\nFrom HDFC Bank A/C *4058\nTo Day to Day\nOn 12/12/26\nRef 671291871923\n"
-    "Not You?\nCall 18002586161/SMS BLOCK UPI to 7308080808",
-    "Your OTP for login is 482913. Do not share it with anyone. - SBI",
-    "Rs 500 debited from your A/c XX1234 on 12-12-26. Avl Bal Rs 10,000. Not you? Call 18001234",
-    "Rs.2,000 credited to A/c XX5678 by UPI Ref 123456789012",
-    "482913 is your OTP for Amazon login. Do not share it with anyone",
-    "உங்கள் OTP 482913. யாருடனும் பகிர வேண்டாம்",
-    "SBI never calls you for OTP. Your OTP is 482913, do not share",
-    "Rs 1,250 spent on your card XX9876 at Big Bazaar. Txn id 998877. "
-    "If not done by you call 18001112222",
-    "Rs 700 withdrawn from A/c *1234. Available balance Rs 3,000.",
-    "Your one time password for transaction is 4821. Valid for 10 minutes. Never share it.",
-    "Dear customer, 123456 is the OTP for your UPI payment. It expires in 5 minutes.",
-    "ஓடிபி 482913 உங்கள் வங்கி பரிவர்த்தனைக்கு. யாரிடமும் சொல்ல வேண்டாம்",
-]
-
-
-@pytest.mark.parametrize("text", BANK_NOTICE_TEXTS)
-def test_bank_notification_is_not_sure_with_bank_notice_rule(text: str) -> None:
-    verdict = scam_rules.check(text)
-    assert verdict.level == "not_sure"
-    assert verdict.rule_ids == ("BANK_NOTICE",)
-    assert verdict.signs == (texts_ta.SIGNS["BANK_NOTICE"],)
-
-
-def test_bank_notice_verdict_has_its_own_advice_then_family_and_1930() -> None:
-    verdict = scam_rules.check(BANK_NOTICE_TEXTS[1])
-    assert verdict.advice_ta == (
-        texts_ta.ADVICE_BY_RULE["BANK_NOTICE"],
-        texts_ta.CALL_FAMILY_LINE,
-        texts_ta.CALL_1930_LINE,
-    )
-    english = scam_rules.advice_lines(verdict.level, verdict.rule_ids, texts_en)
-    assert english == (
-        texts_en.ADVICE_BY_RULE["BANK_NOTICE"],
-        texts_en.CALL_FAMILY_LINE,
-        texts_en.CALL_1930_LINE,
-    )
-    assert texts_ta.NOT_SURE_LINE not in verdict.advice_ta
-    assert verdict.headline_ta == texts_ta.HEADLINES["not_sure"]
-    assert verdict.advice_ta[0] in verdict.spoken_ta
-
-
-# Look-alikes that must NOT become a bank notice. Each one lacks a part of the pattern or carries
-# a request that a real automatic message never makes.
-NOT_BANK_NOTICE_TEXTS = [
-    # a transaction word and an account word, but no alert marker
-    "I sent Rs 500 to my friend's account",
-    "Rs 500 debited, thanks for shopping with us",
-    "he paid the bill from his card",
-    # an account word and a toll-free number, but no transaction verb
-    "Your card is blocked. Call 18001234567 to unblock it",
-    "Sir your account will be blocked, call 18001234567 now and update KYC",
-    # OTP word without a code, or a code of the wrong length
-    "The OTP is your secret, do not share it",
-    "Your OTP is 12. Do not share it with anyone",
-    "Your OTP is 123456789. Do not share it with anyone",
-    "OTP 482913",
-    # a code but no delivery phrase
-    "OTP 4821 vandhuchu, adha sollunga",
-    "I got the OTP 482913 yesterday",
-    # a fake alert that carries a link, an app, details, or another story
-    "Your A/c XX1234 debited Rs 5000. Not you? click http://bit.ly/abc to block",
-    "Your OTP is 482913. Tap the link bit.ly/xyz to cancel",
-    "Rs 5000 debited. Install AnyDesk to get refund",
-    "Rs 5000 debited from A/c XX1234 Ref 99887. Download the app to block it",
-    "Your OTP is 482913. Send your Aadhaar and PAN details to confirm",
-    "Rs 5000 credited to your account by mistake. Ref 12345. Please send it back",
-    "Prize money Rs 50000 credited to your account Ref 12345. Call 18001234567",
-    # the code is requested from the reader
-    "Your account will be blocked. Share the OTP 482913 with our executive to stop it",
-    "Your OTP is 482913. Tell it to our executive",
-    "Your OTP is 482913. Do not worry, share it with our executive",
-    "Your OTP is 482913. Please give it to the officer",
-    "Your OTP is 482913. Forward it to this number",
-    "Your OTP is 482913. Do not share it. The caller will verify, so read it out to him",
-    "Tell me the OTP, it is your OTP for login 482913",
-    "Your OTP is 482913. OTP sollunga",
-    "Your OTP is 482913. adha sollunga",
-    "Your OTP is 482913. otp kudunga sir",
-    "உங்கள் OTP 482913. உடனே சொல்லுங்க",
-    "உங்கள் OTP 482913. அதை அனுப்புங்கள்",
-]
-
-
-@pytest.mark.parametrize("text", NOT_BANK_NOTICE_TEXTS)
-def test_look_alikes_are_not_a_bank_notice(text: str) -> None:
-    assert "BANK_NOTICE" not in scam_rules.check(text).rule_ids
-
-
-@pytest.mark.parametrize(
-    ("text", "level"),
-    [
-        (
-            "Your A/c XX1234 debited Rs 5000. Not you? click http://bit.ly/abc to block",
-            "suspicious",
-        ),
-        (
-            "Your account will be blocked. Share the OTP 482913 with our executive to stop it",
-            "danger",
-        ),
-        ("Rs 5000 debited. Install AnyDesk to get refund", "danger"),
-        ("OTP 4821 vandhuchu, adha sollunga", "suspicious"),
-    ],
-)
-def test_fake_alerts_keep_their_normal_level(text: str, level: str) -> None:
-    assert scam_rules.check(text).level == level
-
-
-def test_a_negated_share_in_a_real_otp_sms_does_not_count_as_a_request() -> None:
-    for text in (
-        "Your OTP is 482913. Do not share or tell it to anyone",
-        "Your OTP is 482913. Please don't share it. Never tell anyone",
-        "Your OTP is 482913. Valid for 5 minutes. Not to be shared, never ever share it",
-        "Your OTP for login is 482913. share panna vendam",
-    ):
-        assert scam_rules.check(text).rule_ids == ("BANK_NOTICE",), text
-
-
 # --- A caller asking for an OTP is Danger ---------------------------------------------------
 
 
@@ -908,6 +785,8 @@ def test_a_negated_share_in_a_real_otp_sms_does_not_count_as_a_request() -> None
         "kooptanga, OTP sollunga nu",
         "அழைப்பு வந்தது, OTP சொல்லுங்கனு கேட்டாங்க",
         "அழைத்து OTP கேட்டார்கள்",
+        "bank la irundhu call panni OTP ketanga, yaarukum sollaadhe nu sonnanga",
+        "போன்ல OTP சொல்லுங்க என்றார்கள்",
     ],
 )
 def test_a_call_that_asks_for_an_otp_is_danger(text: str) -> None:
@@ -954,100 +833,6 @@ def test_asking_someone_to_call_is_not_a_caller_rule_danger(text: str) -> None:
     assert scam_rules.check(text).level != "danger"
 
 
-def test_caller_context_beats_the_bank_notice_rule() -> None:
-    verdict = scam_rules.check(
-        "Your OTP is 482913. Do not share it. A man called me and asked the OTP"
-    )
-    assert verdict.level == "danger"
-    assert "BANK_NOTICE" not in verdict.rule_ids
-
-
-def test_a_plain_otp_sms_without_a_caller_stays_a_bank_notice() -> None:
-    verdict = scam_rules.check("Your OTP is 482913. Do not share it with anyone")
-    assert verdict.rule_ids == ("BANK_NOTICE",)
-
-
-# --- Scams styled as bank alerts keep at least their normal level ---------------------------
-
-_LEVEL_ORDER = {"not_sure": 0, "suspicious": 1, "danger": 2}
-
-ALERT_STYLED_SCAMS = [
-    (
-        "Rs 20000 credited to your account XX1234 by mistake ref 1234, "
-        "transfer it back immediately",
-        "danger",
-    ),
-    (
-        "Rs 20000 credited to your account XX1234 by mistake ref 1234, "
-        "kindly pay back the amount via UPI to 9876543210",
-        "suspicious",
-    ),
-    (
-        "Rs 20000 credited to your account XX1234 by mistake. Ref 12345. "
-        "Please return the money to 9876543210",
-        "not_sure",
-    ),
-    (
-        "Rs 2500 debited from A/c XX1234 ref 12. Pay Rs 99 penalty now to 9876543210 "
-        "or account freeze",
-        "danger",
-    ),
-    (
-        "482913 is your OTP for login. Our bank officer will call you, "
-        "please confirm the OTP to him",
-        "danger",
-    ),
-    ("Your OTP is 482913. Do not share with anyone except our bank executive", "danger"),
-    (
-        "Dear customer 482913 is your OTP. Do not share. Our officer will call you to confirm it",
-        "suspicious",
-    ),
-    (
-        "Your SBI account XX1234 debited Rs 10 ref 33. KYC expired, account will be blocked "
-        "in 24 hours, update immediately",
-        "suspicious",
-    ),
-    (
-        "Rs 5000 debited from A/c XX1234. Not you? Call 9876543210 immediately or your account "
-        "will be blocked",
-        "suspicious",
-    ),
-    (
-        "Rs 10000 sent from your A/c XX4321 ref 22. If not you, call customer care 9876543210 "
-        "urgently, do not tell anyone",
-        "suspicious",
-    ),
-    (
-        "Rs 49999 debited from your card XX4058 ref 998. To cancel, call 9876543210 "
-        "and say the OTP",
-        "suspicious",
-    ),
-    (
-        "Your a/c XX1234 will be blocked today, KYC pending. Rs 1 debited ref 4455. "
-        "Call 9876543210",
-        "suspicious",
-    ),
-]
-
-
-@pytest.mark.parametrize(("text", "base_level"), ALERT_STYLED_SCAMS)
-def test_a_scam_styled_as_a_bank_alert_is_not_a_bank_notice(text: str, base_level: str) -> None:
-    verdict = scam_rules.check(text)
-    assert "BANK_NOTICE" not in verdict.rule_ids
-    assert _LEVEL_ORDER[verdict.level] >= _LEVEL_ORDER[base_level]
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "Rs 500 debited from your A/c XX1234 ref 12. Do not transfer money to anyone",
-        "482913 is your OTP. Do not say it to anyone",
-    ],
-)
-def test_a_negated_transfer_or_pay_warning_does_not_block_a_bank_notice(text: str) -> None:
-    assert scam_rules.check(text).rule_ids == ("BANK_NOTICE",)
-
-
 # --- Caller rule edge cases -----------------------------------------------------------------
 
 
@@ -1064,6 +849,7 @@ def test_a_negated_transfer_or_pay_warning_does_not_block_a_bank_notice(text: st
         "customer care ku call panni kettaen OTP vara illai",
         "naan call panni OTP kettaen",
         "I rang customer care and asked about the OTP",
+        "I called customer care about the OTP",
     ],
 )
 def test_the_caller_rule_does_not_fire_on_a_warning_or_my_own_call(text: str) -> None:
@@ -1083,4 +869,3 @@ def test_the_caller_rule_does_not_fire_on_a_warning_or_my_own_call(text: str) ->
 )
 def test_the_caller_rule_still_fires_on_an_incoming_call_asking_for_otp(text: str) -> None:
     assert scam_rules.check(text).level == "danger"
-

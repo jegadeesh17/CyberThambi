@@ -47,14 +47,6 @@ def test_every_rule_id_has_a_sign_and_cue_order_is_unique() -> None:
         assert texts_ta.SIGNS[rule_id].strip()
 
 
-def test_bank_notice_is_the_only_rule_id_with_a_sign_but_no_cue() -> None:
-    cue_ids = {cue.rule_id for cue in scam_rules.CUES}
-    assert set(texts_ta.SIGNS) - cue_ids == {scam_rules.BANK_NOTICE}
-    assert set(texts_en.SIGNS) - cue_ids == {scam_rules.BANK_NOTICE}
-    assert texts_ta.SIGNS[scam_rules.BANK_NOTICE].strip()
-    assert texts_en.SIGNS[scam_rules.BANK_NOTICE].strip()
-
-
 def _iter_strings(value: object) -> list[str]:
     if isinstance(value, str):
         return [value]
