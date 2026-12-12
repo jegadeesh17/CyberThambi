@@ -27,7 +27,7 @@ Why Cyber Thambi is built the way it is: one record per significant decision, ol
 | [ADR-0021](#adr-0021-specific-advice-per-ask) | Specific advice per ask | Accepted | 2026-12-12 |
 | [ADR-0022](#adr-0022-a-caller-asking-for-an-otp-is-danger) | A caller asking for an OTP is Danger | Accepted | 2026-12-12 |
 | [ADR-0023](#adr-0023-real-bank-sms-are-not-recognised) | Real bank SMS are not recognised | Accepted | 2026-12-12 |
-| [ADR-0024](#adr-0024-a-message-that-only-warns-about-otps-is-not-an-otp-request) | A message that only warns about OTPs is not an OTP request | Accepted | 2026-12-12 |
+| [ADR-0024](#adr-0024-warnings-about-otps-still-count-as-an-otp-ask) | Warnings about OTPs still count as an OTP ask | Accepted | 2026-12-12 |
 
 ## ADR-0001: Web app, not a WhatsApp bot
 
@@ -434,19 +434,19 @@ Recognising bank wording (rejected: scammers copy the same wording, so fakes wou
 ### Consequences
 A real bank SMS can get Danger or Suspicious, and the person is asked to double-check with family. That costs a phone call; reassuring a fake could cost savings. Reading the sender ID stays a possible future step.
 
-## ADR-0024: A message that only warns about OTPs is not an OTP request
+## ADR-0024: Warnings about OTPs still count as an OTP ask
 
 Date: 2026-12-12
 Status: Accepted
 
 ### Context
-Banks and family members often write "never share your OTP with anyone". The OTP cue matched these warnings as an OTP ask, and combined with a bank or urgency word they scored Danger. The warning check that existed covered only part of the level logic, and in Tanglish a later "don't tell anyone" verb ("yaarukum sollaadheenga") could cancel an earlier real ask ("OTP sollunga").
+Banks and family members often write "never share your OTP with anyone". The OTP cue matches these warnings as an OTP ask, so a real bank OTP SMS or a bank's warning, which also names the bank, scores Danger. We tried to treat a message that only warns about OTPs as no OTP ask at all.
 
 ### Decision
-When the OTP cue matches but the message only warns (a negated request such as "do not share", "never tell", "solla vendam", "சொல்லாதீர்கள்") and has no unnegated request or ask verb, and the message names no caller (no call word, as in a forwarded bank SMS), the OTP ask is removed before any level rule runs. A message that names a caller keeps the OTP ask, because a scammer's own "don't tell anyone" line reads like a warning; the caller rule (ADR-0022) still does not fire on warning-only wording. A Tanglish negated verb negates only itself, so an earlier positive ask still counts.
+We keep the earlier behaviour: an OTP warning still counts as an OTP ask, so a bank-style OTP warning scores Danger. The warning-only check stays only where it was before, stopping the caller rule (ADR-0022) from firing on warning wording. We over-warn on real bank messages rather than risk under-warning on scams.
 
 ### Alternatives considered
-Removing the OTP cue's Danger combinations (rejected: real OTP asks with a bank story would drop to Suspicious). Checking warnings only inside the caller rule (rejected: the same warnings caused Danger through the other combinations). Removing the OTP ask from every warning-only message, including caller reports (rejected: "caller said don't tell anyone, I need the OTP now" and similar real reports fell from Danger to Suspicious).
+Dropping the OTP ask from any message that only warns (rejected after review: a scammer's own "don't tell anyone" reads like a warning, so caller reports such as "caller said don't tell anyone, I need the OTP now" fell from Danger to Suspicious). The same, but only when the message names no caller (rejected after a second review: scam messages written as if from the bank, such as "Your account is blocked, do not tell anyone, OTP needed to unblock", still fell to Suspicious). The same, but only without a pressure cue (rejected: some scam phrasings, such as "உங்கள் KYC காலாவதியானது, யாரிடமும் பகிராதீர்கள், OTP தேவை", read exactly like a real bank warning, so no word list can separate them).
 
 ### Consequences
-On the held-out set, harmless items scored Danger fell from 2 to 0, and no scam changed level. A message that warns and also asks ("never share your OTP... but tell me the code now") still counts as an ask, and so does any warning-style message that names a caller.
+A real bank OTP SMS forwarded or pasted into the checker scores Danger. Like real bank SMS in general (ADR-0023), the only reliable proof of a genuine bank message is its sender ID, which is lost when the text is forwarded. Tests pin both sides: bank-style warnings score Danger, and caller reports and scam messages that pair an OTP with "don't tell anyone" stay Danger.

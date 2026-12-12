@@ -37,6 +37,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A real bank OTP SMS or a bank's "never share your OTP" warning no longer scores Danger: a message that only warns about OTPs and names no caller is not treated as a request for one.
 - The WhatsApp off-topic reply has an English line, so short English messages such as "ok" get a reply the sender can read.
 - Mock verdicts used in demo mode use the current rule ids, and the mock spoken-verdict call reports no notice when speaking is simply turned off.
