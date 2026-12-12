@@ -4,8 +4,8 @@ What Cyber Thambi does, for whom, and the testable criteria it must meet. Scope 
 
 ## 1. Summary
 
-- **Vision:** after a worrying call or message, an older person sends a WhatsApp voice note in Tamil (Tanglish and English words included), or forwards the message, to a saved "Cyber Thambi" contact, and gets back a written Tamil verdict (followed by a spoken one when the optional spoken reply is on; see `SPOKEN_REPLY`, off by default), Danger / Suspicious / Not sure, with the warning signs found, plain advice, the 1930 cyber-crime helpline and a line asking them to forward the reply to family. The one-screen web app is the keyless demo and the backup channel, with a big mic button and one-tap buttons to call family or 1930. It is one narrow check, not a chatbot and not a full product.
-- **Posture:** Prototype (hackathon build, 2026-11-27 to 2026-11-30). Runs locally with `docker compose up` at http://localhost:8000. No deployment; the WhatsApp channel reaches the laptop through a tunnel and Meta's free test number.
+- **Vision:** after a worrying call or message, an older person sends a WhatsApp voice note in Tamil (Tanglish and English words included), or forwards the message, to a saved "Cyber Thambi" contact, and gets back a written verdict in Tamil or English, following the language they used ([ADR-0016](DECISIONS.md#adr-0016-english-replies-and-language-routing-on-whatsapp)), followed for a voice note by a spoken one when the optional spoken reply is on (`SPOKEN_REPLY`, off by default; [ADR-0018](DECISIONS.md#adr-0018-spoken-reply-for-voice-notes-only)): Danger / Suspicious / Not sure, with the warning signs found, plain advice, the 1930 cyber-crime helpline and a line asking them to forward the reply to family. The one-screen web app is the keyless demo and the backup channel, with a big mic button and one-tap buttons to call family or 1930. It is one narrow check, not a chatbot and not a full product.
+- **Posture:** Prototype (hackathon build, 2026-11-27 to 2026-11-30). Runs locally with `docker compose up` at http://localhost:8000. The WhatsApp webhook is hosted on Render with Meta's test number, and only the webhook path is public; a laptop tunnel is the fallback ([ADR-0020](DECISIONS.md#adr-0020-hosting-the-whatsapp-webhook-on-render)).
 - **Primary persona:** a Tamil-speaking person aged 60+ in Tamil Nadu, using an Android phone and WhatsApp every day, comfortable sending voice notes and forwarding messages but with low confidence typing. They have just had a call or message asking for money, an OTP, a "verification" or an app install.
 - **Second user:** their adult child, who saves the "Cyber Thambi" contact on the parent's phone, receives replies the parent forwards, and on the web app sets the family number once.
 - **Release scope:**
@@ -42,9 +42,16 @@ Shown here in English. The Tamil wording lives in `backend/app/texts_ta.py` (ver
 | S-WA-MORE-DETAIL | Please tell a little more: who contacted you and what did they ask for? (wording is our assumption) |
 | S-WA-CANT-HEAR | I couldn't hear. Please send the voice note again, or type the message. |
 | S-WA-VOICE-DOWN | I couldn't process that voice note. Please send a shorter one (under 30 seconds), or type or forward the message. |
-| S-WA-UNSUPPORTED | Please send a voice note, or forward the message you got. |
+| S-WA-UNSUPPORTED | Please send a voice note, or forward the message you received. (Tamil and English) |
+| S-WA-HEARD-FIX | If I heard it wrong, send another voice note or type the message. |
+| S-WA-ALREADY-PAID | If you have already sent money, do this right now: call 1930, call your bank to block the account or payment, report at cybercrime.gov.in. |
+| S-WA-FAMILY-CARD | Cyber Thambi: I got a call or message that looks like a scam. Warning signs: {up to two signs}. Please call me right now. |
+| S-WA-WELCOME | I am Cyber Thambi: send me a voice note telling me who called and what they asked for. (Tamil and English) |
+| S-WA-OFF-TOPIC | I cannot see a call or message in this. Tell me who contacted you and what they asked for. (Tamil and English; English only on an English reply) |
+| S-WA-LANG-UNSUPPORTED | For now I understand Tamil and English. Please send the message in Tamil or English. (Tamil and English) |
+| S-WA-MEDIA-TYPE-IT | I cannot read photos or files yet. Please type the message, or say what it says in a voice note. (Tamil and English) |
 
-The S-WA strings are the `WA_*` constants in `backend/app/texts_ta.py`; the level words (`WA_LEVEL_LABELS`) reuse the meanings Danger, Suspicious and Not sure.
+The S-WA strings are the `WA_*` constants in `backend/app/texts_ta.py`, with English versions of the verdict-reply strings in `backend/app/texts_en.py`; strings marked "Tamil and English" carry both languages in one message. The level words (`WA_LEVEL_LABELS`) reuse the meanings Danger, Suspicious and Not sure.
 
 ## 2. User journeys
 
@@ -87,13 +94,16 @@ The S-WA strings are the `WA_*` constants in `backend/app/texts_ta.py`; the leve
 ### J8. WhatsApp check
 Starts from the same rules and speech as J2-J4; the person never opens the web app.
 1. The person opens the saved "Cyber Thambi" contact in WhatsApp and sends a voice note describing the call or message, or types it, or forwards the message they got.
-2. A Tamil text reply arrives first: a red, amber or grey circle with the level word in bold (never green), the one-line headline, "What I heard" with the heard text so they can check it, the signs found as a bulleted list, the advice as a numbered list, the 1930 helpline line, https://cybercrime.gov.in, S-WA-FORWARD and S-WA-PRIVACY.
-3. When the spoken reply is on, a Tamil audio reply of the spoken verdict arrives after the text. If it is off, or the audio cannot be made, the text reply stands on its own.
-4. A typed or forwarded text gets the same text reply (and audio, when the spoken reply is on), with "What I heard" showing the text.
-5. If the input is 1 or 2 words, the reply also carries S-WA-MORE-DETAIL.
-6. If no words are heard, the only reply is S-WA-CANT-HEAR. If speech fails, times out or the note is too long, the only reply is S-WA-VOICE-DOWN.
-7. An image, sticker or other unsupported message gets S-WA-UNSUPPORTED.
-8. To involve family, the person forwards the reply; the bot never messages anyone first.
+2. The reply is in Tamil or English, following the person ([ADR-0016](DECISIONS.md#adr-0016-english-replies-and-language-routing-on-whatsapp)). For a voice note, English is used only when the detected language is English with probability 0.7 or more; when unsure, Tamil. For typed text, Tamil script or Tanglish words give Tamil, English function words give English, and anything else gives Tamil. Another language (detected at 0.7 or more, or another Indian script) gets only S-WA-LANG-UNSUPPORTED, with no verdict.
+3. The text reply arrives first: a red, amber or grey circle with the level word in bold (never green), the one-line headline, S-WA-ALREADY-PAID when the message says money was already sent (see below), "What I heard" with the heard text so they can check it (plus S-WA-HEARD-FIX for a voice note), the signs found as a bulleted list, the advice as a numbered list, the 1930 helpline line, https://cybercrime.gov.in, S-WA-FORWARD and S-WA-PRIVACY.
+4. S-WA-ALREADY-PAID appears when money was already sent and the verdict is Danger, or Suspicious for a reason other than an electricity-bill message alone (paying the electricity bill is routine).
+5. On Danger, a second message follows: S-WA-FAMILY-CARD, short and ready to forward to a son or daughter, naming at most two warning signs and never quoting what was heard.
+6. Only when the person sent a voice note and the spoken reply is on, an audio reply of the spoken verdict (Tamil, or English for an English reply) arrives after the text and the family card ([ADR-0018](DECISIONS.md#adr-0018-spoken-reply-for-voice-notes-only)). A typed or forwarded text never gets audio. If the audio cannot be made, the text stands on its own.
+7. A greeting alone ("hi", "hello"; at most three words) gets only S-WA-WELCOME. A message that gives Not sure and mentions no call or message gets only S-WA-OFF-TOPIC.
+8. If the input is 1 or 2 words, the reply also carries S-WA-MORE-DETAIL.
+9. If no words are heard, the only reply is S-WA-CANT-HEAR. If speech fails, times out or the note is too long, the only reply is S-WA-VOICE-DOWN.
+10. A photo, video or document gets S-WA-MEDIA-TYPE-IT ("type it or say it"). A reaction gets no reply. A sticker, location or other unsupported message gets S-WA-UNSUPPORTED.
+11. To involve family, the person forwards the reply or the family card; the bot never messages anyone first.
 
 ## 3. Acceptance criteria
 
@@ -162,10 +172,10 @@ Numbered sequentially across the document. Each line is checkable by an automate
 - AC-42 [M1] Given each PRESSURE cue (now / urgent / within 1 hour / today only / don't cut the call / don't tell anyone / keep it secret / or you will be arrested) in all three scripts, When `check` runs, Then that cue's PRESSURE rule id is in `rule_ids`.
 - AC-43 [M1] Given input matching ASK plus PRETEXT, or ASK plus PRESSURE, When `check` runs, Then `level` is danger.
 - AC-44 [M1] Given input matching only a digital-arrest cue, or only a remote-app cue (AnyDesk, TeamViewer, screen share), When `check` runs, Then `level` is danger.
-- AC-45 [M1] Given input matching at least one cue group but not a danger condition (including PRETEXT plus PRESSURE without ASK), When `check` runs, Then `level` is suspicious.
+- AC-45 [M1] Given input matching at least one cue group but not a danger condition (including PRETEXT plus PRESSURE without ASK, unless it is the digital-arrest pattern of AC-108), When `check` runs, Then `level` is suspicious. (Changed 2026-12-12.)
 - AC-46 [M1] Given input matching no cue, When `check` runs, Then `level` is not_sure and `rule_ids` and `signs` are empty.
 - AC-47 [M1] Given any verdict, When `advice_ta` is read, Then its last lines tell the user to call family and to call 1930.
-- AC-48 [M1] Given a danger or suspicious verdict, When `advice_ta` is read, Then it includes S-ADVICE-CORE (don't pay, don't share an OTP, don't install any app).
+- AC-48 [M1] Given a danger or suspicious verdict, When `advice_ta` is read, Then it holds one advice line per matched ask rule (at most two, in cue order) followed by a next-step warning unless money was asked for, or S-ADVICE-CORE when no ask rule matched ([ADR-0021](DECISIONS.md#adr-0021-specific-advice-per-ask)). (Changed 2026-12-12.)
 - AC-49 [M1] Given a not_sure verdict, When `advice_ta` is read, Then it contains S-NOT-SURE-LINE.
 - AC-50 [M1] Given every phrase in the test corpus, When `check` runs, Then no field of the verdict contains "safe" (any case), "பாதுகாப்பானது" or "paadhugaappu".
 - AC-51 [M1] Given any input, When `check` runs, Then `spoken_ta` is a single paragraph of fewer than 400 characters.
@@ -205,23 +215,23 @@ Numbered sequentially across the document. Each line is checkable by an automate
 
 ### J8. WhatsApp check
 Tested through `handle_incoming` with a fake WhatsApp client, fake transcriber and fake synthesizer unless noted. "Sent" means a call on the WhatsApp client, always addressed to the sender's number.
-- AC-79 [M2] Given a voice note and a transcriber returning a scam phrase, When it is handled, Then the first message sent is a text equal to `format_reply(check(heard), heard, notice)`, and no audio is sent before it.
-- AC-80 [M2] Given a verdict of any level, When `format_reply` builds the text, Then it contains, in order, the circle symbol and the bold (`*...*`) level word, `headline_ta`, the S-WA-HEARD line with the heard text, one bullet per entry in `signs`, every `advice_ta` line numbered, S-WA-1930, the link `https://cybercrime.gov.in`, S-WA-FORWARD and S-WA-PRIVACY.
+- AC-79 [M2] Given a voice note and a transcriber returning a scam phrase, When it is handled, Then the first message sent is a text equal to `format_reply(check(heard), heard, notice, from_voice=True, lang=<reply language>)`, and no audio is sent before it. (Changed 2026-12-12.)
+- AC-80 [M2] Given a verdict of any level, When `format_reply` builds the text, Then it contains, in order, the circle symbol and the bold (`*...*`) level word, the headline, S-WA-ALREADY-PAID when AC-118 applies, the S-WA-HEARD line with the heard text (followed by S-WA-HEARD-FIX for a voice note), one bullet per sign, every advice line numbered, S-WA-1930, the link `https://cybercrime.gov.in`, S-WA-FORWARD and S-WA-PRIVACY, all from the reply language's texts module. (Changed 2026-12-12.)
 - AC-81 [M2] Given heard text over 300 characters or a long verdict, When `format_reply` runs, Then the heard line is cut to 300 characters and the whole text is under `whatsapp_reply_max_chars`.
-- AC-82 [M2] Given the text verdict has been sent, When the audio step runs, Then `synthesize(verdict.spoken_ta)` is called, the result is uploaded with mime `audio/mpeg`, and `send_audio` is called with the returned media id.
-- AC-83 [M2] Given a typed or forwarded text message, When it is handled, Then no media is downloaded, the text is trimmed and cut to `max_text_chars`, and the same text reply and audio are sent as for a voice note heard as that text.
+- AC-82 [M2] Given `SPOKEN_REPLY` is on and a voice note whose text verdict (and, on Danger, family card) has been sent, When the audio step runs, Then `synthesize` is called with `verdict.spoken_ta` and `ta-IN` for a Tamil reply or `build_spoken_en(verdict)` and `en-IN` for an English reply, the result is uploaded with mime `audio/mpeg`, and `send_audio` is called with the returned media id. (Changed 2026-12-12.)
+- AC-83 [M2] Given a typed or forwarded text message, with `SPOKEN_REPLY` on or off, When it is handled, Then no media is downloaded, the text is trimmed and cut to `max_text_chars`, the same text reply is sent as for a voice note heard as that text (without S-WA-HEARD-FIX), and the synthesizer, upload and `send_audio` are not called. (Changed 2026-12-12.)
 - AC-84 [M2] Given a transcriber returning empty or whitespace-only text, When a voice note is handled, Then exactly one message is sent, S-WA-CANT-HEAR, and no verdict or audio is sent.
 - AC-85 [M2] Given a transcriber that raises or exceeds `stt_timeout_s`, When a voice note is handled, Then exactly one message is sent, S-WA-VOICE-DOWN, and no verdict or audio is sent.
 - AC-86 [M2] Given a voice note whose download fails or exceeds `whatsapp_max_audio_bytes`, When it is handled, Then the transcriber is not called and exactly one message is sent, S-WA-VOICE-DOWN.
 - AC-87 [M2] Given S-WA-VOICE-DOWN, When its constant is read, Then it asks for a voice note under 30 seconds and offers typing or forwarding as the alternative.
-- AC-88 [M2] Given an image, sticker, document, location or any other non-audio, non-text message, When it is handled, Then exactly one message is sent, S-WA-UNSUPPORTED, and nothing is downloaded or checked.
+- AC-88 [M2] Given an image, video or document message, When it is handled, Then exactly one message is sent, S-WA-MEDIA-TYPE-IT; Given a sticker, location or any other message type that is not audio, text, image, video, document or reaction, Then exactly one message is sent, S-WA-UNSUPPORTED; in both cases nothing is downloaded or checked. (Changed 2026-12-12.)
 - AC-89 [M2] Given a typed or heard input of 1 or 2 whitespace-separated words, When it is handled, Then the text reply contains S-WA-MORE-DETAIL and still contains the full verdict.
 - AC-90 [M2] Given a synthesizer that raises or exceeds `tts_timeout_s`, or an upload or `send_audio` that raises, When a message is handled, Then the text verdict has already been sent, nothing further is sent, and no exception leaves `handle_incoming`.
 - AC-91 [M2] Given no `SARVAM_API_KEY`, When a text message is handled, Then the text verdict is sent and the synthesizer, upload and `send_audio` are not called.
 - AC-92 [M2] Given no `SARVAM_API_KEY`, When a voice note is handled, Then exactly one message is sent, S-WA-VOICE-DOWN.
 - AC-93 [M2] Given any `WhatsAppError` or unexpected exception during handling, When `handle_incoming` runs, Then it returns normally and logs only the exception class name.
 - AC-94 [M2] Given a reply of every level and every S-WA constant, When their text is searched, Then none contains "safe" (any case), "பாதுகாப்பானது", "paadhugaappu" or a green symbol, and Danger uses a red circle, Suspicious an amber circle and Not sure a grey circle.
-- AC-95 [M2] Given the owner's Sarvam and Meta test settings and a real Tamil voice note from a registered test phone, When it is sent to the contact, Then the Tamil text verdict arrives first and a playable Tamil audio reply follows.
+- AC-95 [M2] Given the owner's Sarvam and Meta test settings and a real Tamil voice note from a registered test phone, When it is sent to the contact with `SPOKEN_REPLY` on, Then the Tamil text verdict arrives first and a playable Tamil audio reply follows. (Changed 2026-12-12.)
 
 ### WhatsApp webhook
 Tested through the FastAPI test client with the WhatsApp client and handler replaced by fakes.
@@ -240,6 +250,23 @@ Tested through the FastAPI test client with the WhatsApp client and handler repl
 - AC-106 [M2] Given messages have been handled, When the server's files and in-memory state are inspected, Then no number, text, transcript or audio is stored; only hashed message ids remain.
 - AC-107 [M2] Given a Graph API call that fails, When the `WhatsAppError` is inspected, Then it carries a short code and never the response body or the sender's number.
 
+### WhatsApp language, follow-ups and rules
+Added 2026-12-12. Rule criteria are tested through `check`; the others through `handle_incoming` with fakes, as for J8.
+- AC-108 [M2] Given an authority word (police, CBI, customs, arrest, warrant) plus "stay on the call" or secrecy pressure and no money or OTP ask, When `check` runs, Then `level` is danger; Given "secretary" or "LIC policy" in place of those words, Then this rule does not apply ([ADR-0017](DECISIONS.md#adr-0017-digital-arrest-pattern-rule)).
+- AC-109 [M2] Given an OTP ask with a word saying someone contacted the person ("called", "rang", "phoned", "caller", "call panni"), When `check` runs, Then `level` is danger; Given a call the person made ("I called the bank"), Then this rule does not apply ([ADR-0022](DECISIONS.md#adr-0022-a-caller-asking-for-an-otp-is-danger)).
+- AC-110 [M2] Given a message that only warns about OTPs ("never share your OTP with anyone", "OTP solla vendam") with a bank or urgency word and no unnegated request, When `check` runs, Then `ASK_OTP` is not in `rule_ids` and `level` is not danger; Given the same warning followed by a real ask ("but tell me the code now"), Then `ASK_OTP` is in `rule_ids` ([ADR-0024](DECISIONS.md#adr-0024-a-message-that-only-warns-about-otps-is-not-an-otp-request)).
+- AC-111 [M2] Given a voice note, When the transcriber reports English with probability 0.7 or more, Then the reply is English; When it reports English below 0.7, Tamil, or no language or probability, Then the reply is Tamil.
+- AC-112 [M2] Given typed text, When it is in Tamil script, or in Latin script with a Tanglish word or ending, or matches no list, Then the reply is Tamil; When it is in Latin script with an English function word ("the", "my", "called", "asked") and no Tanglish marker, Then the reply is English.
+- AC-113 [M2] Given a voice note detected as another language with probability 0.7 or more, or text in another Indian script, When it is handled, Then exactly one message is sent, S-WA-LANG-UNSUPPORTED (Tamil and English), and no verdict is sent.
+- AC-114 [M2] Given a greeting of at most three words ("hi", "hello"), When it is handled, Then exactly one message is sent, S-WA-WELCOME.
+- AC-115 [M2] Given a message whose verdict is not_sure and that mentions no call, message, request, bank or similar contact word, When it is handled, Then exactly one message is sent, S-WA-OFF-TOPIC (the Tamil-and-English version, or the English one for an English reply), and no verdict is sent.
+- AC-116 [M2] Given a reaction message, When it is handled, Then nothing is sent.
+- AC-117 [M2] Given an English reply of any level, When its text is read, Then the headline, signs, advice and fixed lines come from `texts_en`, and the advice has the same number of lines as the Tamil advice for the same verdict.
+- AC-118 [M2] Given text saying money was already sent ("I paid", "sent Rs 5000", "transferred"), When the verdict is danger, or suspicious with any rule other than the electricity-bill pretext alone, Then S-WA-ALREADY-PAID (call 1930, call the bank, cybercrime.gov.in) comes right after the headline and before "What I heard".
+- AC-119 [M2] Given text saying money was already sent with only the electricity-bill pretext matched, or a not_sure verdict, or a negated payment ("I have not paid"), When the reply is built, Then it does not contain S-WA-ALREADY-PAID.
+- AC-120 [M2] Given a danger verdict, When it is handled, Then a second text follows the verdict, S-WA-FAMILY-CARD in the reply language, naming at most two signs and containing none of the heard text; Given a suspicious or not_sure verdict, Then no family card is sent.
+- AC-121 [M2] Given `SPOKEN_REPLY` is off, When a voice note with a verdict is handled, Then only the text (and on danger the family card) is sent, and the synthesizer is not called ([ADR-0018](DECISIONS.md#adr-0018-spoken-reply-for-voice-notes-only)).
+
 ## 4. Non-goals
 
 We will never:
@@ -257,13 +284,13 @@ On WhatsApp we will not:
 - join or answer group chats;
 - use WhatsApp message templates, interactive buttons or lists.
 
-Also out of scope for this build: no deployment, no live link, no user accounts or login, no work beyond M2.
+Also out of scope for this build: no public web app (only the WhatsApp webhook is hosted), no user accounts or login, no work beyond M2.
 
 ### Added after scope
 
 These were added during the build, are covered by tests, and do not change the journeys above:
-- **Spoken reply switch:** `SPOKEN_REPLY` (off by default) turns the spoken verdict on for both the web app and WhatsApp; `GET /api/config` reports it as `speak_enabled`.
-- **Public host guard:** requests arriving through a public tunnel host (`PUBLIC_HOST_SUFFIXES`, default `trycloudflare.com`) can reach only the WhatsApp webhook.
+- **Spoken reply switch:** `SPOKEN_REPLY` (off by default) turns the spoken verdict on for the web app and, on WhatsApp, for voice notes only (AC-82, AC-83, AC-121); `GET /api/config` reports it as `speak_enabled`.
+- **Public host guard:** requests arriving through a public tunnel host (`PUBLIC_HOST_SUFFIXES`, default `trycloudflare.com`, `onrender.com` on the hosted service) can reach only the WhatsApp webhook.
 - **Webhook log hygiene:** access-log lines for the webhook path are dropped, because its query holds the verify token, and WhatsApp delivery statuses are logged as codes only, without recipient data.
 - **Media host allowlist:** voice notes are downloaded only from Meta's media hosts.
 - **Held-out evaluation:** `backend/eval/` holds 54 labelled messages and a report of how the rules score them (from `backend/`: `python -m eval.run_eval`).
@@ -273,7 +300,7 @@ These were added during the build, are covered by tests, and do not change the j
 - The Tamil wording of every string is a draft until the project owner's native review. Assumption: tests reference string constants, so wording changes do not break them.
 - The exact S-MORE-DETAIL wording was not given. Assumption: the text in section 1, and the verdict is still shown with it (hiding a verdict for "OTP kettaanga" would be worse).
 - Word count for the 1-2 word rule is whitespace-based, which is rough for agglutinative Tamil. Assumption: accepted for the prototype.
-- "Suspicious if any one group matches" is read as "at least one group matches and no danger condition holds", so PRETEXT plus PRESSURE without ASK is suspicious.
+- "Suspicious if any one group matches" is read as "at least one group matches and no danger condition holds", so PRETEXT plus PRESSURE without ASK is suspicious, except the digital-arrest pattern (AC-108).
 - "Remote-app cue" is read as AnyDesk, TeamViewer or screen share; a generic "install an app" or APK is ASK only and needs a second group for danger.
 - Stem substring matching will raise false alarms on harmless text (for example "bank" in family news). Assumption: acceptable, because the lowest level is Not sure, never safe; the harmless corpus only has to avoid danger.
 - Over-length text (AC-61) and non-audio uploads (AC-63) return 400; the limits were given but the status codes were not.
