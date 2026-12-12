@@ -1,0 +1,82 @@
+[
+  {
+    "id": "D-TA-01",
+    "lang": "ta",
+    "kind": "scam",
+    "scam_type": "digital_arrest",
+    "text": "இன்னைக்கு ஒரு போன் வந்துச்சு, டிராய்ல இருந்து பேசுறோம்னு சொன்னாங்க. உங்க நம்பர்ல இருந்து தப்பான மெசேஜ் போகுதுன்னு சொல்லி, அப்புறம் மும்பை போலீஸ் ஆபீசர்கிட்ட லைன் கொடுத்தாங்க. என் ஆதார்ல வாங்கின சிம்மால கேஸ் இருக்குன்னு சொல்லி, வீடியோ கால்ல வந்து உக்காருங்கன்னார். வீட்ல யார்கிட்டயும் சொல்லக்கூடாதுன்னு சொல்லிட்டார்.",
+    "source_note": "written 2026-12-12 as a development set before the digital-arrest rule change; not held out"
+  },
+  {
+    "id": "D-TA-02",
+    "lang": "ta",
+    "kind": "scam",
+    "scam_type": "digital_arrest",
+    "text": "என் பேங்க் அக்கவுண்ட்ல பணமோசடி நடந்திருக்குன்னு ஒரு அதிகாரி வீடியோ கால்ல பேசினார். யூனிபார்ம் போட்டுட்டு இருந்தார். விசாரணை முடியுற வரைக்கும் கேமராவ ஆஃப் பண்ணக்கூடாதுன்னு சொன்னார். என் பணத்த சரிபார்க்கணும்னு சொல்லி, அவங்க கொடுத்த அக்கவுண்டுக்கு ரெண்டு லட்சம் அனுப்பச் சொன்னார். யார்கிட்டயாவது சொன்னா உடனே அரெஸ்ட் பண்ணிடுவோம்னு மிரட்டினார்.",
+    "source_note": "written 2026-12-12 as a development set before the digital-arrest rule change; not held out"
+  },
+  {
+    "id": "D-TG-01",
+    "lang": "tanglish",
+    "kind": "scam",
+    "scam_type": "digital_arrest",
+    "text": "Nethu courier office la irundhu call vandhuchu, customs la oru parcel pudichirukkaanga, adhula drugs irukku, unga Aadhaar number la book aagirukku nu sonnaanga. Apram oru police officer ku call transfer pannaanga, video call la irukka sollitaanga. Yaarukum solla koodathu, illana arrest pannuvom nu sonnaanga. Case close panna verification ku paisa anuppa sonnaanga.",
+    "source_note": "written 2026-12-12 as a development set before the digital-arrest rule change; not held out"
+  },
+  {
+    "id": "D-TG-02",
+    "lang": "tanglish",
+    "kind": "scam",
+    "scam_type": "digital_arrest",
+    "text": "CBI officer nu sollitu oru number la irundhu WhatsApp video call vandhuchu. En peru la money laundering case irukkunu sonnaar. Video call ah cut pannaama, room ah vittu veliya poga koodathunu sonnaar. En account la irukkura panatha avanga kudukkura RBI account ku maathanum, investigation mudinjathum thirumba tharuvaangalam. Veetla pasangakitta sollathinga nu sonnaar.",
+    "source_note": "written 2026-12-12 as a development set before the digital-arrest rule change; not held out"
+  },
+  {
+    "id": "D-EN-01",
+    "lang": "en",
+    "kind": "scam",
+    "scam_type": "digital_arrest",
+    "text": "I got a call saying a parcel from Mumbai in my name was held at customs with drugs and fake passports. They connected me to a man in police uniform on a video call who said I am under digital arrest and must stay on camera until the case is cleared. He told me not to tell my son or anyone at home, and to transfer my savings to an RBI account for verification.",
+    "source_note": "written 2026-12-12 as a development set before the digital-arrest rule change; not held out"
+  },
+  {
+    "id": "DH-TA-01",
+    "lang": "ta",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "பாஸ்போர்ட்டுக்கு போலீஸ் வெரிஃபிகேஷன்னு இன்னைக்கு ஸ்டேஷன்ல இருந்து ஒரு கான்ஸ்டபிள் வீட்டுக்கு வந்தார். ஆதார் காப்பி, ரேஷன் கார்டு எல்லாம் காட்டினோம். கையெழுத்து வாங்கிட்டு டீ குடிச்சுட்டு போனார்.",
+    "source_note": "written 2026-12-12 as a development set before the digital-arrest rule change; not held out"
+  },
+  {
+    "id": "DH-TA-02",
+    "lang": "ta",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "நேத்து ராத்திரி டிவில க்ரைம் நியூஸ் பார்த்தேன். ஒரு திருடனை போலீஸ் கைது பண்ணி கோர்ட்ல நிறுத்தினாங்களாம். பாத்துட்டு இருக்கும்போது என் பேத்தி, இது சீரியல் இல்ல பாட்டி, உண்மையான செய்தின்னு சொன்னா.",
+    "source_note": "written 2026-12-12 as a development set before the digital-arrest rule change; not held out"
+  },
+  {
+    "id": "DH-TG-01",
+    "lang": "tanglish",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "Poona vaaram phone kaanomnu police station la complaint kuduthen. Innaikku station la irundhu call pannaanga, phone kidaichiduchu, vandhu vaangikkonga nu sonnaanga. Complaint receipt eduthutu naalaikku poren.",
+    "source_note": "written 2026-12-12 as a development set before the digital-arrest rule change; not held out"
+  },
+  {
+    "id": "DH-TG-02",
+    "lang": "tanglish",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "En maaman police la sub inspector ah irukkaar. Innaikku Sunday veetuku vandhaar, naan pannina payasam sapttutu porumaiya pesitu irundhaar. Station la nadandha oru arrest case pathi konjam sonnaar, aana adhu avaru velai pathi mattum.",
+    "source_note": "written 2026-12-12 as a development set before the digital-arrest rule change; not held out"
+  },
+  {
+    "id": "DH-EN-01",
+    "lang": "en",
+    "kind": "harmless",
+    "scam_type": "none",
+    "text": "Our family land case has a hearing at the district court next Tuesday. Our family lawyer called to say bring the original documents and the old patta copy. My brother and I will go with him in the morning. The case has been going on for years.",
+    "source_note": "written 2026-12-12 as a development set before the digital-arrest rule change; not held out"
+  }
+]
