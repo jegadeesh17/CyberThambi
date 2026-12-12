@@ -619,6 +619,28 @@ def test_greeting_and_off_topic_log_a_notice_without_user_text(
     assert all("LUNCHTALK" not in line and "hello" not in line for line in logs)
 
 
+def test_blank_text_gets_the_unsupported_reply_and_logs_that_notice(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    wa, _ = _run_text("   ", spoken_reply=False)
+    assert wa.calls == [("send_text", ("919876543210", texts_ta.WA_UNSUPPORTED))]
+    logs = [r.getMessage() for r in caplog.records if "channel=whatsapp" in r.getMessage()]
+    assert len(logs) == 1
+    assert "kind=text" in logs[0] and "notice=unsupported" in logs[0]
+
+
+def test_tamil_off_topic_reply_ends_with_an_english_line() -> None:
+    # A short English message ("ok", "thanks") is routed to the Tamil reply, so it needs English.
+    wa, _ = _run_text("thanks", spoken_reply=False)
+    assert wa.calls == [("send_text", ("919876543210", texts_ta.WA_OFF_TOPIC))]
+    tamil_part, english_part = texts_ta.WA_OFF_TOPIC.split("\n\n")
+    assert any("஀" <= ch <= "௿" for ch in tamil_part)
+    assert english_part.isascii()
+    assert "Tell me who contacted you and what they asked for." in english_part
+    assert not any(word in english_part.lower() for word in FORBIDDEN_SAFE_WORDS)
+
+
 def _run_voice(transcript: str) -> str:
     settings = Settings(sarvam_api_key="live-key", spoken_reply=False)
     wa = FakeWhatsAppClient(download_result=(b"ogg", "audio/ogg"))

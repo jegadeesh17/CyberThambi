@@ -1,6 +1,7 @@
 """Deterministic Tamil, Tanglish, and English scam cue rules (ADR-0003, ADR-0012)."""
 
 import unicodedata
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from types import ModuleType
 from typing import Literal
@@ -670,18 +671,14 @@ CUES: tuple[Cue, ...] = (
     ),
 )
 
-# The secrecy cue minus its bare "secret" stem, which also matches "secretary". The level rule
-# adds "secret" back as a whole word.
-_SECRECY_CUE_WITHOUT_SECRET = Cue(
-    rule_id="PRESSURE_SECRET",
-    group="PRESSURE",
-    stems=tuple(
-        stem
-        for cue in CUES
-        if cue.rule_id == "PRESSURE_SECRET"
-        for stem in cue.stems
-        if stem != "secret"
-    ),
+# The secrecy cue's stems minus its bare "secret" stem, which also matches "secretary". The level
+# rule adds "secret" back as a whole word.
+_SECRECY_STEMS_WITHOUT_SECRET: tuple[str, ...] = tuple(
+    stem
+    for cue in CUES
+    if cue.rule_id == "PRESSURE_SECRET"
+    for stem in cue.stems
+    if stem != "secret"
 )
 
 _HIGH_RISK_SOLO_RULES = frozenset({"PRETEXT_DIGITAL_ARREST", "ASK_REMOTE_APP"})
@@ -967,14 +964,7 @@ def _token_matches_stem(stem: str, tok: str) -> bool:
 def has_call_context(text: str) -> bool:
     """Return True when text mentions a call, message, request, bank or similar contact word."""
     tokens = normalise_tokens(text)
-    compact = "".join(tokens)
-    for stem in CONTEXT_STEMS:
-        if len(stem) <= _SHORT_STEM_MAX_LEN:
-            if any(_short_stem_matches(stem, tok) for tok in tokens):
-                return True
-        elif stem in compact:
-            return True
-    return False
+    return _any_stem_matches(CONTEXT_STEMS, tokens, "".join(tokens))
 
 
 def is_greeting(text: str) -> bool:
@@ -1066,13 +1056,20 @@ def _short_stem_matches(stem: str, tok: str) -> bool:
     return rest == "" or rest.isdigit() or rest in _SHORT_STEM_SUFFIXES
 
 
-def _cue_matches(cue: Cue, tokens: list[str], compact: str) -> bool:
-    for stem in cue.stems:
+def _any_stem_matches(stems: Iterable[str], tokens: list[str], compact: str) -> bool:
+    """Return True when a short stem matches a token or a longer stem is inside the compact text."""
+    for stem in stems:
         if len(stem) <= _SHORT_STEM_MAX_LEN:
             if any(_short_stem_matches(stem, tok) for tok in tokens):
                 return True
         elif stem in compact:
             return True
+    return False
+
+
+def _cue_matches(cue: Cue, tokens: list[str], compact: str) -> bool:
+    if _any_stem_matches(cue.stems, tokens, compact):
+        return True
     return any(_short_stem_matches(stem, tok) for stem in cue.word_stems for tok in tokens)
 
 
@@ -1093,7 +1090,7 @@ def _has_pressure(matched_ids: set[str], tokens: list[str], compact: str) -> boo
         return True
     if _SECRET_WORDS.intersection(tokens):
         return True
-    return _cue_matches(_SECRECY_CUE_WITHOUT_SECRET, tokens, compact)
+    return _any_stem_matches(_SECRECY_STEMS_WITHOUT_SECRET, tokens, compact)
 
 
 def _digital_arrest_pattern(matched_ids: set[str], tokens: list[str], compact: str) -> bool:
@@ -1101,8 +1098,9 @@ def _digital_arrest_pattern(matched_ids: set[str], tokens: list[str], compact: s
 
 
 # --- A caller asks for an OTP ---------------------------------------------------------------
-# Request words, with their negations, tell a real "do not share" warning from an ask. "Share"
-# and "tell" count unless a "not" or "never" comes before them.
+# Request words, with their negations, tell a real "do not share" warning from an ask. Any of
+# them (share, tell, send, pay, transfer and so on) counts as a request unless a "not" or
+# "never" comes before it or a Tanglish negation follows it; see _request_flags.
 _REQUEST_WORDS = frozenset(
     {
         "share", "tell", "send", "give", "read", "forward", "provide", "reply",
@@ -1285,22 +1283,33 @@ def _build_spoken_ta(
     signs: tuple[str, ...],
     advice_ta: tuple[str, ...],
 ) -> str:
+    return build_spoken_text(
+        headline_ta,
+        signs,
+        (advice_ta[0], texts_ta.CALL_FAMILY_LINE, texts_ta.CALL_1930_LINE),
+        texts_ta,
+    )
+
+
+def build_spoken_text(
+    headline: str,
+    signs: Sequence[str],
+    tail: Sequence[str],
+    texts: ModuleType,
+) -> str:
+    """Join headline, up to 3 signs and tail lines, dropping signs until under 400 characters."""
     top_signs = signs[:_MAX_SPOKEN_SIGNS]
     for count in range(len(top_signs), -1, -1):
-        parts = [headline_ta]
+        parts = [headline]
         if count > 0:
-            joined_signs = texts_ta.SPOKEN_SIGNS_SEP.join(top_signs[:count])
-            parts.append(
-                f"{texts_ta.SPOKEN_SIGNS_PREFIX}{joined_signs}{texts_ta.SPOKEN_SIGNS_SUFFIX}"
-            )
-        parts.extend((advice_ta[0], texts_ta.CALL_FAMILY_LINE, texts_ta.CALL_1930_LINE))
-        candidate = texts_ta.SPOKEN_PART_SEP.join(parts)
+            joined_signs = texts.SPOKEN_SIGNS_SEP.join(top_signs[:count])
+            parts.append(f"{texts.SPOKEN_SIGNS_PREFIX}{joined_signs}{texts.SPOKEN_SIGNS_SUFFIX}")
+        parts.extend(tail)
+        candidate = texts.SPOKEN_PART_SEP.join(parts)
         if len(candidate) < _MAX_SPOKEN_CHARS:
             return candidate
     # Fallback without signs if constants ever exceed budget
-    return texts_ta.SPOKEN_PART_SEP.join(
-        (headline_ta, advice_ta[0], texts_ta.CALL_FAMILY_LINE, texts_ta.CALL_1930_LINE)
-    )[: _MAX_SPOKEN_CHARS - 1]
+    return texts.SPOKEN_PART_SEP.join((headline, *tail))[: _MAX_SPOKEN_CHARS - 1]
 
 
 def check(text: str) -> Verdict:

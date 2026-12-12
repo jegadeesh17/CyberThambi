@@ -146,7 +146,7 @@ def _assert_reply_hygiene(wa: FakeWhatsAppClient) -> None:
             assert word not in folded, f"forbidden word {word!r} in a reply"
 
 
-def _ta_danger_calls(rig: Rig, message_id: str, heard: str, from_number: str = PHONE) -> None:
+def _ta_danger_calls(rig: Rig, heard: str, from_number: str = PHONE) -> None:
     """Shared expectations for a Tamil digital-arrest voice note with the spoken reply on."""
     verdict = scam_rules.check(heard)
     assert verdict.level == "danger"
@@ -178,7 +178,7 @@ def test_tamil_digital_arrest_voice_note_gets_text_card_then_tamil_audio(
         )
     )
     assert _post(client, _audio_msg("wamid.flow.01")) == 200
-    _ta_danger_calls(rig, "wamid.flow.01", TA_DIGITAL_ARREST)
+    _ta_danger_calls(rig, TA_DIGITAL_ARREST)
     _assert_reply_hygiene(rig.wa)
 
 
@@ -233,7 +233,7 @@ def test_tamil_voice_note_with_low_english_confidence_gets_tamil_reply(client: T
     detected = Transcript(TA_DIGITAL_ARREST, "en-IN", 0.5)
     rig = _install(transcriber=FakeTranscriber(TA_DIGITAL_ARREST, detected=detected))
     assert _post(client, _audio_msg("wamid.flow.04")) == 200
-    _ta_danger_calls(rig, "wamid.flow.04", TA_DIGITAL_ARREST)
+    _ta_danger_calls(rig, TA_DIGITAL_ARREST)
     _assert_reply_hygiene(rig.wa)
 
 

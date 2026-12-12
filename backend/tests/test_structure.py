@@ -96,7 +96,8 @@ def test_welcome_and_off_topic_texts_are_bilingual_or_tamil_and_contain_no_safe_
 
 
 def test_english_signs_cover_every_tamil_sign_key() -> None:
-    assert set(texts_en.SIGNS) == set(texts_ta.SIGNS)
+    rule_ids = {cue.rule_id for cue in scam_rules.CUES}
+    assert set(texts_ta.SIGNS) == set(texts_en.SIGNS) == rule_ids
     assert all(sign.strip() for sign in texts_en.SIGNS.values())
 
 

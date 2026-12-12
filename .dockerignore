@@ -15,3 +15,5 @@ frontend/test-results
 .pytest_cache
 .ruff_cache
 .github
+backend/tests
+backend/eval
