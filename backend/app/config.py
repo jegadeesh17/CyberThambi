@@ -30,6 +30,9 @@ class Settings:
 
     stt_timeout_s: float = 8.0
     tts_timeout_s: float = 60.0
+    # Off by default and deliberately not read from the environment. This is the ADR-0010
+    # switch for putting spoken audio inside the /api/check response if Sarvam
+    # text-to-speech becomes fast enough; tests turn it on.
     inline_tts: bool = False
     spoken_reply: bool = False
     max_text_chars: int = 2000
