@@ -845,6 +845,11 @@ PAID_STEMS: tuple[str, ...] = (
 
 _PAID_WHOLE_WORDS = frozenset({"paid", "transferred", "transfered"})
 
+# "sent 20000", "sent Rs 5000", "sent ₹5,000": the past tense "sent" straight before an amount.
+# The normaliser turns "₹" into a break and "5,000" into "5" and "000", so these words may sit
+# between "sent" and the first digit token.
+_SENT_CURRENCY_WORDS = frozenset({"rs", "rupees", "rupee", "inr"})
+
 
 def _token_matches_stem(stem: str, tok: str) -> bool:
     if len(stem) <= _SHORT_STEM_MAX_LEN:
@@ -884,6 +889,19 @@ def payment_made(text: str) -> bool:
             if stem in tokens:
                 return True
         elif stem in compact:
+            return True
+    return _sent_amount(tokens)
+
+
+def _sent_amount(tokens: list[str]) -> bool:
+    """Return True when "sent" is followed by an amount, with an optional currency word."""
+    for index, token in enumerate(tokens):
+        if token != "sent":
+            continue
+        nxt = index + 1
+        if nxt < len(tokens) and tokens[nxt] in _SENT_CURRENCY_WORDS:
+            nxt += 1
+        if nxt < len(tokens) and tokens[nxt].isdigit():
             return True
     return False
 

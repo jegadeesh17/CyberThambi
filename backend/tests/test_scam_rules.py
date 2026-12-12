@@ -338,6 +338,35 @@ def test_payment_made_true_for_paid_phrases_in_three_scripts() -> None:
         assert scam_rules.payment_made(phrase), phrase
 
 
+def test_payment_made_true_when_sent_is_followed_by_an_amount() -> None:
+    for phrase in (
+        "I already sent 20000",
+        "sent 20000 to the bank account",
+        "transferred Rs 5000",
+        "I sent Rs. 5000 to him",
+        "sent rs.5000 yesterday",
+        "sent ₹5,000",
+        "sent ₹ 5,000 to them",
+        "Sent 2000 rupees",
+        "sent INR 10000",
+        "paid 2000 through gpay",
+    ):
+        assert scam_rules.payment_made(phrase), phrase
+
+
+def test_payment_made_false_when_sent_is_not_followed_by_an_amount() -> None:
+    for phrase in (
+        "sent a message",
+        "he sent me a link",
+        "they sent OTP",
+        "sent",
+        "send 20000 now",
+        "20000 sent",
+        "unpaid bill, prepaid card",
+    ):
+        assert not scam_rules.payment_made(phrase), phrase
+
+
 def test_payment_made_false_for_scam_descriptions_without_payment_words() -> None:
     for phrase in (
         "",

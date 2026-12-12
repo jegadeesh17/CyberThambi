@@ -15,26 +15,47 @@ _TAMIL_RANGE = (0x0B80, 0x0BFF)
 # Devanagari through Malayalam, the Indic blocks other than Tamil.
 _OTHER_INDIC_RANGES = ((0x0900, 0x0B7F), (0x0C00, 0x0D7F))
 
-_MIN_ENGLISH_FUNCTION_WORDS = 2
+_MIN_ENGLISH_FUNCTION_WORDS = 1
+# Bare "call" and "now" are left out: they appear in short Tanglish-style messages such as
+# "Digital arrest CBI call, share OTP now", which should keep the Tamil reply.
 
 _ENGLISH_FUNCTION_WORDS = frozenset(
     {
-        "a", "an", "the", "i", "me", "my", "we", "our", "you", "your", "he", "his", "she",
-        "her", "they", "them", "it", "this", "that", "is", "are", "was", "were", "be", "been",
-        "am", "do", "did", "does", "have", "has", "had", "will", "would", "can", "could",
-        "and", "or", "but", "to", "of", "in", "on", "at", "for", "with", "from", "by", "about",
-        "said", "asked", "not", "if", "so", "then", "what", "who", "how", "when", "please",
+        "a", "an", "the", "i", "me", "my", "we", "our", "us", "you", "your", "he", "his", "she",
+        "her", "him", "they", "them", "it", "this", "that", "there", "here", "someone",
+        "somebody", "is", "are", "was", "were", "be", "been", "am", "do", "did", "does", "have",
+        "has", "had", "will", "would", "can", "could", "and", "or", "but", "to", "of", "in", "on",
+        "at", "for", "with", "from", "by", "about", "said", "asked", "told", "sent", "already",
+        "called", "calling", "money", "account", "not", "no", "yes", "if", "so",
+        "then", "what", "who", "how", "when", "please",
     }
 )  # fmt: skip
 
 # Romanised Tamil words that never appear in plain English messages.
 _TANGLISH_MARKERS = frozenset(
     {
-        "la", "nu", "naan", "naa", "nan", "enna", "enakku", "ennaku", "ungal", "ungalukku",
-        "illa", "illai", "irukku", "iruku", "irukkeengala", "irunthu", "pannanga", "pannunga",
-        "pannu", "panna", "kettanga", "ketanga", "kettaanga", "sonnanga", "sonnen", "sollunga",
-        "anuppiten", "anupiten", "kattiten", "vanthanga", "vandhanga", "vanga", "romba",
-        "seri", "amma", "appa", "thambi", "akka", "ayya", "udane", "nalla", "venum", "theriyala",
+        "la", "nu", "naan", "naa", "nan", "enna", "ennoda", "enakku", "ennaku", "ungal", "unga",
+        "ungalukku", "illa", "illai", "aana", "irukku", "iruku", "irukkeengala", "irunthu",
+        "pannanga", "pannunga", "pannu", "panna", "kettanga", "ketanga", "kettaanga", "sonnanga",
+        "sonnen", "sollunga", "anuppiten", "anupiten", "anuppunga", "kattiten", "pottuten",
+        "kudunga", "vanthanga", "vandhanga", "vanthuchu", "vandhuchu", "vanga", "avanga",
+        "romba", "seri", "amma", "appa", "paiyan", "ponnu", "thambi", "akka", "ayya", "udane",
+        "nalla", "venum", "theriyala",
+    }
+)  # fmt: skip
+
+# A longer Latin word ending in one of these is Tanglish ("sollunga", "vandhuchu", "pannaten").
+_TANGLISH_SUFFIXES = ("nga", "ngo", "chu", "ten", "tten", "num")
+_MIN_SUFFIX_WORD_LEN = 4
+# English words that happen to end in one of those suffixes.
+_ENGLISH_SUFFIX_WORDS = frozenset(
+    {
+        "often", "listen", "written", "forgotten", "gotten", "rotten", "eaten", "beaten", "bitten",
+        "kitten", "mitten", "smitten", "fasten", "soften", "hasten", "glisten", "christen",
+        "threaten", "tighten", "frighten", "brighten", "lighten", "straighten", "enlighten",
+        "heighten", "whiten", "shorten", "lengthen", "strengthen", "sweeten", "fatten", "flatten",
+        "minimum", "maximum", "platinum", "aluminum", "mango", "bingo", "tango", "lingo", "bongo",
+        "dingo", "flamingo", "fandango", "congo", "conga", "tonga", "manga",
     }
 )  # fmt: skip
 
@@ -76,11 +97,21 @@ def _script_of(char: str) -> Literal["tamil", "other_indic", "none"]:
     return "none"
 
 
+def _is_tanglish_marker(word: str) -> bool:
+    if word in _TANGLISH_MARKERS:
+        return True
+    return (
+        len(word) >= _MIN_SUFFIX_WORD_LEN
+        and word.endswith(_TANGLISH_SUFFIXES)
+        and word not in _ENGLISH_SUFFIX_WORDS
+    )
+
+
 def from_text(text: str) -> ReplyLang:
     """Pick the reply language for typed text from its script and a few common words.
 
     Tamil script gives Tamil. Another Indic script gives "unsupported". Latin text with at least
-    two English function words and no romanised-Tamil marker gives English. All else gives Tamil.
+    one English function word and no romanised-Tamil marker gives English. All else gives Tamil.
     """
     scripts = {_script_of(char) for char in text}
     if "tamil" in scripts:
@@ -88,7 +119,7 @@ def from_text(text: str) -> ReplyLang:
     if "other_indic" in scripts:
         return "unsupported"
     words = _LATIN_WORD.findall(text.casefold())
-    if any(word in _TANGLISH_MARKERS for word in words):
+    if any(_is_tanglish_marker(word) for word in words):
         return "ta"
     function_words = sum(1 for word in words if word in _ENGLISH_FUNCTION_WORDS)
     return "en" if function_words >= _MIN_ENGLISH_FUNCTION_WORDS else "ta"

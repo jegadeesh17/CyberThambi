@@ -1,4 +1,5 @@
 import ast
+import json
 import sys
 from pathlib import Path
 
@@ -62,6 +63,9 @@ def test_thresholds_are_the_documented_values() -> None:
         "I paid the electricity bill",
         "Someone called me and asked for my bank details",
         "The bank said that my account is blocked",
+        "Police officer called, digital arrest, I already sent money",
+        "Someone called me",
+        "I have written it often, please listen",
     ],
 )
 def test_from_text_typed_english_is_english(text: str) -> None:
@@ -74,9 +78,15 @@ def test_from_text_typed_english_is_english(text: str) -> None:
         "bank la irunthu call pannanga OTP kettanga",
         "OTP sonnen, 20000 anuppiten",
         "police nu call pannanga, the case irukku and I am scared",
+        "I already sent money, sollunga what to do",
+        "unga account la call vandhuchu",
+        "please help, avanga money kettanga",
+        "bank officer called, naan sonnen",
+        "paiyan call pannan",
         "அம்மா, வங்கியிலிருந்து போன் வந்தது",
         "my son called, அவன் OTP கேட்டான்",
         "Digital arrest CBI call",
+        "Digital arrest CBI call, share OTP now",
         "OTP",
         "",
         "   ",
@@ -106,3 +116,19 @@ def test_english_verdict_level_matches_what_check_gives() -> None:
     text = "my son called and said the police will arrest me, he asked for the OTP"
     assert reply_language.from_text(text) == "en"
     assert scam_rules.check(text).level in ("danger", "suspicious")
+
+
+EVAL_DIR = Path(__file__).resolve().parents[1] / "eval"
+
+
+def test_from_text_routes_every_eval_message_by_its_labelled_language() -> None:
+    mismatches = []
+    total = 0
+    for name in ("heldout.json", "dev_digital_arrest.json"):
+        for item in json.loads((EVAL_DIR / name).read_text(encoding="utf-8")):
+            total += 1
+            expected = "en" if item["lang"] == "en" else "ta"
+            if reply_language.from_text(item["text"]) != expected:
+                mismatches.append((name, item["id"], item["lang"]))
+    assert total > 0
+    assert mismatches == []
