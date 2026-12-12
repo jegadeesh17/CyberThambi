@@ -22,7 +22,7 @@ const ASK: Cue[] = [
 
 const PRETEXT: Cue[] = [
   {
-    id: "PRETEXT_ARREST",
+    id: "PRETEXT_DIGITAL_ARREST",
     sign: "போலீஸ் / கைது என்று பயமுறுத்துகிறார்கள்",
     pattern: /digital arrest|cbi|police|போலீஸ்|கைது|customs/i,
   },
@@ -40,7 +40,7 @@ const PRETEXT: Cue[] = [
 
 const PRESSURE: Cue[] = [
   {
-    id: "PRESSURE_NOW",
+    id: "PRESSURE_URGENT",
     sign: "அவசரப்படுத்துகிறார்கள்",
     pattern: /urgent|immediately|இப்போவே|உடனே|இன்று இரவு|கட் பண்ணாதீங்க|சொல்லாதீங்க/i,
   },
@@ -82,7 +82,7 @@ export function mockVerdictFor(text: string): Verdict {
   const pretext = matched(PRETEXT, text);
   const pressure = matched(PRESSURE, text);
   const remote = REMOTE_APP.pattern.test(text) ? [REMOTE_APP] : [];
-  const arrest = pretext.some((cue) => cue.id === "PRETEXT_ARREST");
+  const arrest = pretext.some((cue) => cue.id === "PRETEXT_DIGITAL_ARREST");
 
   const all = [...ask, ...pretext, ...pressure, ...remote];
 
