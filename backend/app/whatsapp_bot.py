@@ -392,6 +392,7 @@ async def handle_incoming(
         else:
             heard = msg.text.strip()[: settings.max_text_chars].strip()
             if not heard:
+                notice = "unsupported"
                 await wa.send_text(msg.from_number, texts_ta.WA_UNSUPPORTED)
                 return
             reply_lang = reply_language.from_text(heard)
