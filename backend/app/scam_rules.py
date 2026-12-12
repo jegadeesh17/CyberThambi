@@ -39,6 +39,10 @@ class Cue:
     rule_id: str
     group: Group
     stems: tuple[str, ...]
+    # Latin words that start other everyday words ("polic" in "policy", "court" in "courtesy").
+    # Each must equal a token, or a token plus a plural or Tanglish ending from
+    # _SHORT_STEM_SUFFIXES, the same test short stems get.
+    word_stems: tuple[str, ...] = ()
 
 
 # Every stem is stored pre-normalised (NFC, casefolded, letters/digits/combining marks only,
@@ -251,23 +255,15 @@ CUES: tuple[Cue, ...] = (
             "cid",
             "police",
             "polees",
-            "polic",
-            "customs",
-            "custom",
-            "court",
-            "warrant",
             "arrest",
             "arrested",
             "parcel",
             "courier",
-            "drugs",
-            "drug",
             "narcotics",
             "mdma",
             "passport",
             "cybercrime",
             "cybercell",
-            "trai",
             "simblock",
             "moneylaundering",
             # The drugs-parcel and Mumbai-police script. Also in news and everyday talk, so these
@@ -293,6 +289,17 @@ CUES: tuple[Cue, ...] = (
             "போதை",
             "வழக்கு",
             "சைபர்செல்",
+        ),
+        word_stems=(
+            "polic",
+            "polis",
+            "customs",
+            "custom",
+            "court",
+            "warrant",
+            "drugs",
+            "drug",
+            "trai",
         ),
     ),
     Cue(
@@ -1033,7 +1040,7 @@ def _cue_matches(cue: Cue, tokens: list[str], compact: str) -> bool:
                 return True
         elif stem in compact:
             return True
-    return False
+    return any(_short_stem_matches(stem, tok) for stem in cue.word_stems for tok in tokens)
 
 
 def _has_authority(matched_ids: set[str], tokens: list[str]) -> bool:

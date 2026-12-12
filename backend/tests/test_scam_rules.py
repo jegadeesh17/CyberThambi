@@ -103,6 +103,45 @@ def test_enforcement_directorate_with_stay_on_call_pressure_is_danger() -> None:
     assert verdict.level == "danger"
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hi, LIC policy premium due on 15th. Kindly pay.",
+        "Your insurance policy renewal is due, pay the premium online",
+        "Dear customer, pay your bill by Friday",
+        "Thank you for your courtesy, please pay at the counter",
+        "Your phone warranty is ending, pay the renewal fee",
+        "Your train ticket is booked, pay at the counter",
+        "Pay at the drugstore",
+    ],
+)
+def test_words_that_merely_start_like_a_police_cue_do_not_fire_the_police_pretext(
+    text: str,
+) -> None:
+    verdict = scam_rules.check(text)
+    assert "PRETEXT_POLICE" not in verdict.rule_ids
+    assert verdict.level != "danger"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Police called, said there is a case, pay 10000 now",
+        "Customs officer called, pay the duty now",
+        "Pay the court fine now",
+        "Pay for the warrant now",
+        "Pay the drugs parcel fee now",
+        "TRAI officer called, pay the fine now",
+        "Pay now, policekaaran vandhanga",
+        "Pay now, police-la irundhu call",
+    ],
+)
+def test_police_cue_words_with_endings_still_fire_the_police_pretext(text: str) -> None:
+    verdict = scam_rules.check(text)
+    assert "PRETEXT_POLICE" in verdict.rule_ids
+    assert verdict.level == "danger"
+
+
 def test_remote_app_alone_is_danger() -> None:
     verdict = scam_rules.check("Please open AnyDesk")
     assert verdict.level == "danger"
