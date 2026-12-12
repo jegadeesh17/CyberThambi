@@ -27,6 +27,63 @@ def test_digital_arrest_alone_is_danger() -> None:
     assert "PRETEXT_DIGITAL_ARREST" in phrase.rule_ids
 
 
+def test_digital_arrest_descriptions_in_three_languages_score_danger() -> None:
+    samples = (
+        "A man on a video call said he was from the CBI and that a parcel with drugs was "
+        "found in my name. He said I will be arrested and must stay on the call.",
+        "paati oru video call vandhuchu CBI officer nu sonnanga. ungal peyril drugs parcel "
+        "pidichirukkom. call a cut panna kudathu nu sonnanga",
+        "சிபிஐ ஆபீசர்னு சொன்னாங்க. என் பேர்ல போதை பொருள் பார்சல் புடிச்சிருக்காங்களாம்.",
+    )
+    for sample in samples:
+        verdict = scam_rules.check(sample)
+        assert verdict.level == "danger", sample
+        assert "PRETEXT_DIGITAL_ARREST" in verdict.rule_ids, sample
+
+
+def test_tanglish_order_not_to_cut_video_call_scores_danger() -> None:
+    verdict = scam_rules.check("Video call ah cut pannaama irukka sollitaanga")
+    assert verdict.level == "danger"
+    assert "PRETEXT_DIGITAL_ARREST" in verdict.rule_ids
+
+
+def test_mumbai_police_video_call_scores_danger() -> None:
+    verdict = scam_rules.check("மும்பை போலீஸ் ஆபீசர்கிட்ட லைன் கொடுத்தாங்க, வீடியோ கால்ல வாங்க")
+    assert verdict.level == "danger"
+    assert "PRETEXT_DIGITAL_ARREST" in verdict.rule_ids
+
+
+def test_police_visit_asking_for_aadhaar_copy_is_not_danger() -> None:
+    verdict = scam_rules.check(
+        "பாஸ்போர்ட்டுக்கு போலீஸ் வெரிஃபிகேஷன்னு கான்ஸ்டபிள் வீட்டுக்கு வந்தார். "
+        "ஆதார் காப்பி காட்டினோம்."
+    )
+    assert verdict.level == "suspicious"
+    assert "ASK_ID_DETAILS" not in verdict.rule_ids
+
+
+def test_tamil_caller_asking_aadhaar_with_police_pretext_scores_danger() -> None:
+    for ask in ("ஆதார் சொல்லுங்க", "ஆதார் கொடுங்க", "ஆதார் அனுப்புங்க", "ஆதார் நம்பர சொல்லு"):
+        verdict = scam_rules.check(f"போலீஸ் ஸ்டேஷன்ல இருந்து பேசுறோம், {ask}")
+        assert verdict.level == "danger", ask
+        assert "ASK_ID_DETAILS" in verdict.rule_ids, ask
+
+
+def test_tamil_aadhaar_number_request_still_counts_as_id_ask() -> None:
+    verdict = scam_rules.check("போலீஸ் உங்க ஆதார் நம்பர் கேட்கிறாங்க")
+    assert verdict.level == "danger"
+    assert "ASK_ID_DETAILS" in verdict.rule_ids
+
+
+def test_everyday_police_and_court_talk_is_not_danger() -> None:
+    for sample in (
+        "Our family land case has a hearing at the district court next Tuesday.",
+        "En maaman police la sub inspector ah irukkaar, Sunday veetuku vandhaar.",
+        "I sent a parcel to my brother and asked him to call me back.",
+    ):
+        assert scam_rules.check(sample).level != "danger", sample
+
+
 def test_remote_app_alone_is_danger() -> None:
     verdict = scam_rules.check("Please open AnyDesk")
     assert verdict.level == "danger"
